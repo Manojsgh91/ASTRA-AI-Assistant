@@ -1,3 +1,4 @@
+
 package com.astra.assistant
 
 import com.google.ai.edge.litertlm.Backend
@@ -102,7 +103,7 @@ object LocalGemmaEngine {
                 activeConversation
                     .sendMessageAsync(prompt)
                     .collect { message ->
-                        answer.append(message.text)
+                        answer.append(message.toString())
                     }
 
                 answer.toString().trim()
