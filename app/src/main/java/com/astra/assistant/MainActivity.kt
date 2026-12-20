@@ -42,7 +42,10 @@ import org.json.JSONObject
 import java.io.File
 import java.util.Locale
 
-data class ChatMessage(val text: String, val fromUser: Boolean)
+data class ChatMessage(
+    val text: String,
+    val fromUser: Boolean
+)
 
 class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
@@ -82,7 +85,11 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     }
 }
 
-private fun getDisplayName(context: Context, uri: Uri): String? {
+private fun getDisplayName(
+    context: Context,
+    uri: Uri
+): String? {
+
     var name: String? = null
 
     val cursor: Cursor? = context.contentResolver.query(
@@ -95,7 +102,10 @@ private fun getDisplayName(context: Context, uri: Uri): String? {
 
     cursor?.use {
         if (it.moveToFirst()) {
-            val index = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            val index = it.getColumnIndex(
+                OpenableColumns.DISPLAY_NAME
+            )
+
             if (index >= 0) {
                 name = it.getString(index)
             }
@@ -108,44 +118,98 @@ private fun getDisplayName(context: Context, uri: Uri): String? {
 @Composable
 fun AstraScreen(speak: (String) -> Unit) {
 
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context =
+        androidx.compose.ui.platform.LocalContext.current
 
     val messages = remember {
         mutableStateListOf(
             ChatMessage(
-                "Hello. I am ASTRA, your personal AI companion. How can I help you today?",
+                "Hello. I am ASTRA, your personal AI companion. " +
+                    "How can I help you today?",
                 false
             )
         )
     }
 
     var input by remember { mutableStateOf("") }
+
     var apiKey by remember { mutableStateOf("") }
-    var model by remember { mutableStateOf("gpt-4o-mini") }
+
+    var model by remember {
+        mutableStateOf("gpt-4o-mini")
+    }
+
     var endpoint by remember {
-        mutableStateOf("https://api.openai.com/v1/chat/completions")
+        mutableStateOf(
+            "https://api.openai.com/v1/chat/completions"
+        )
     }
 
     var listening by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
 
+    var localReady by remember { mutableStateOf(false) }
+    var initializing by remember { mutableStateOf(false) }
     var copyingModel by remember { mutableStateOf(false) }
+
+    var backendName by remember {
+        mutableStateOf("Not initialised")
+    }
+
     var modelStatus by remember {
-        mutableStateOf("No local Gemma model installed yet.")
+        mutableStateOf("Checking for installed Gemma model...")
     }
 
     val scope = rememberCoroutineScope()
     val client = remember { OkHttpClient() }
 
     val installedModel = remember {
-        File(context.filesDir, "gemma-4-E2B-it.litertlm")
+        File(
+            context.filesDir,
+            "gemma-4-E2B-it.litertlm"
+        )
+    }
+
+    suspend fun initialiseGemma(file: File) {
+
+        initializing = true
+        localReady = false
+        modelStatus = "Initialising Gemma. Please wait..."
+
+        try {
+            val backend = LocalGemmaEngine.initialize(
+                file,
+                context.cacheDir
+            )
+
+            backendName = backend
+            localReady = true
+
+            modelStatus =
+                "Gemma is ready. Running on $backend."
+
+        } catch (error: Exception) {
+
+            localReady = false
+
+            modelStatus =
+                "Gemma initialisation failed: ${error.message}"
+
+        } finally {
+            initializing = false
+        }
     }
 
     LaunchedEffect(Unit) {
-        if (installedModel.exists() &&
+
+        if (
+            installedModel.exists() &&
             installedModel.length() > 1_000_000_000L
         ) {
-            modelStatus = "Gemma model copied into ASTRA storage."
+            initialiseGemma(installedModel)
+        } else {
+            modelStatus =
+                "No installed Gemma model found. Select your model."
         }
     }
 
@@ -157,17 +221,24 @@ fun AstraScreen(speak: (String) -> Unit) {
 
             val fileName = getDisplayName(context, uri)
 
-            if (fileName.isNullOrBlank() ||
-                !fileName.lowercase(Locale.ROOT).endsWith(".litertlm")
+            if (
+                fileName.isNullOrBlank() ||
+                !fileName.lowercase(Locale.ROOT)
+                    .endsWith(".litertlm")
             ) {
-                modelStatus = "Please select a .litertlm model file."
+
+                modelStatus =
+                    "Please select a .litertlm model file."
+
             } else {
 
                 copyingModel = true
-                modelStatus = "Copying $fileName. Please wait..."
+                modelStatus = "Copying Gemma model..."
 
                 scope.launch {
+
                     try {
+
                         val savedFile = ModelStorage.copyModel(
                             context,
                             uri
@@ -175,17 +246,21 @@ fun AstraScreen(speak: (String) -> Unit) {
 
                         val sizeGB =
                             savedFile.length().toDouble() /
-                            (1024.0 * 1024.0 * 1024.0)
+                                (1024.0 * 1024.0 * 1024.0)
 
                         modelStatus = String.format(
                             Locale.UK,
-                            "Gemma model copied successfully (%.2f GB).",
+                            "Model copied: %.2f GB",
                             sizeGB
                         )
 
+                        initialiseGemma(savedFile)
+
                     } catch (error: Exception) {
+
                         modelStatus =
-                            "Model copy failed: ${error.message}"
+                            "Model installation failed: ${error.message}"
+
                     } finally {
                         copyingModel = false
                     }
@@ -194,55 +269,72 @@ fun AstraScreen(speak: (String) -> Unit) {
         }
     }
 
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) listening = true
-    }
+    val permissionLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission()
+        ) { granted ->
+
+            if (granted) {
+                listening = true
+            }
+        }
 
     fun startListening() {
+
         if (
             ContextCompat.checkSelfPermission(
                 context,
                 Manifest.permission.RECORD_AUDIO
             ) == PackageManager.PERMISSION_GRANTED
         ) {
+
             listening = true
+
         } else {
+
             permissionLauncher.launch(
                 Manifest.permission.RECORD_AUDIO
             )
         }
     }
 
-    val speechLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
+    val speechLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.StartActivityForResult()
+        ) { result ->
 
-        if (result.resultCode == android.app.Activity.RESULT_OK) {
-            val spoken = result.data
-                ?.getStringArrayListExtra(
-                    RecognizerIntent.EXTRA_RESULTS
-                )
-                ?.firstOrNull()
+            if (
+                result.resultCode ==
+                android.app.Activity.RESULT_OK
+            ) {
 
-            if (!spoken.isNullOrBlank()) {
-                input = spoken
+                val spoken = result.data
+                    ?.getStringArrayListExtra(
+                        RecognizerIntent.EXTRA_RESULTS
+                    )
+                    ?.firstOrNull()
+
+                if (!spoken.isNullOrBlank()) {
+                    input = spoken
+                }
             }
+
+            listening = false
         }
 
-        listening = false
-    }
-
     LaunchedEffect(listening) {
+
         if (listening) {
+
             val intent = Intent(
                 RecognizerIntent.ACTION_RECOGNIZE_SPEECH
             ).apply {
+
                 putExtra(
                     RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                     RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
                 )
+
                 putExtra(
                     RecognizerIntent.EXTRA_LANGUAGE,
                     Locale.UK
@@ -259,88 +351,128 @@ fun AstraScreen(speak: (String) -> Unit) {
 
         if (question.isEmpty() || busy) return
 
-        messages.add(ChatMessage(question, true))
+        messages.add(
+            ChatMessage(question, true)
+        )
+
         input = ""
-
-        if (apiKey.isBlank()) {
-            val reply =
-                "Please add your AI API key in settings before starting an online AI conversation."
-
-            messages.add(ChatMessage(reply, false))
-            speak(reply)
-            return
-        }
-
         busy = true
 
+        val historyMessages = messages
+            .toList()
+            .takeLast(20)
+
         scope.launch {
+
             try {
-                val answer = withContext(Dispatchers.IO) {
 
-                    val history = org.json.JSONArray()
+                val answer = if (localReady) {
 
-                    history.put(
-                        JSONObject()
-                            .put("role", "system")
-                            .put(
-                                "content",
-                                "You are ASTRA, a helpful, warm, intelligent personal AI companion. Be supportive, respectful and honest. Never pretend to have feelings or capabilities you do not have."
-                            )
-                    )
+                    // Local Gemma is the primary AI.
+                    LocalGemmaEngine.generate(question)
 
-                    messages.takeLast(20).forEach {
+                } else if (apiKey.isNotBlank()) {
+
+                    // Optional online alternative.
+                    withContext(Dispatchers.IO) {
+
+                        val history = org.json.JSONArray()
+
                         history.put(
                             JSONObject()
+                                .put("role", "system")
                                 .put(
-                                    "role",
-                                    if (it.fromUser) "user" else "assistant"
+                                    "content",
+                                    "You are ASTRA, a warm, helpful " +
+                                        "and intelligent personal AI " +
+                                        "companion. Be supportive, " +
+                                        "respectful and honest."
                                 )
-                                .put("content", it.text)
-                        )
-                    }
-
-                    val payload = JSONObject()
-                        .put("model", model)
-                        .put("messages", history)
-
-                    val body = payload.toString()
-                        .toRequestBody(
-                            "application/json".toMediaType()
                         )
 
-                    val request = Request.Builder()
-                        .url(endpoint)
-                        .addHeader("Authorization", "Bearer $apiKey")
-                        .post(body)
-                        .build()
+                        historyMessages.forEach {
 
-                    client.newCall(request).execute().use { response ->
-
-                        val result =
-                            response.body?.string().orEmpty()
-
-                        if (!response.isSuccessful) {
-                            throw Exception(
-                                "API error ${response.code}: $result"
+                            history.put(
+                                JSONObject()
+                                    .put(
+                                        "role",
+                                        if (it.fromUser)
+                                            "user"
+                                        else
+                                            "assistant"
+                                    )
+                                    .put("content", it.text)
                             )
                         }
 
-                        JSONObject(result)
-                            .getJSONArray("choices")
-                            .getJSONObject(0)
-                            .getJSONObject("message")
-                            .getString("content")
+                        val payload = JSONObject()
+                            .put("model", model)
+                            .put("messages", history)
+
+                        val body = payload.toString()
+                            .toRequestBody(
+                                "application/json".toMediaType()
+                            )
+
+                        val request = Request.Builder()
+                            .url(endpoint)
+                            .addHeader(
+                                "Authorization",
+                                "Bearer $apiKey"
+                            )
+                            .post(body)
+                            .build()
+
+                        client.newCall(request)
+                            .execute()
+                            .use { response ->
+
+                                val result =
+                                    response.body?.string().orEmpty()
+
+                                if (!response.isSuccessful) {
+                                    throw Exception(
+                                        "API error ${response.code}: $result"
+                                    )
+                                }
+
+                                JSONObject(result)
+                                    .getJSONArray("choices")
+                                    .getJSONObject(0)
+                                    .getJSONObject("message")
+                                    .getString("content")
+                            }
                     }
+
+                } else {
+
+                    throw Exception(
+                        if (initializing) {
+                            "Gemma is still loading. Please wait."
+                        } else {
+                            "Local Gemma is not ready. " +
+                                "Check the model installation status."
+                        }
+                    )
                 }
 
-                messages.add(ChatMessage(answer, false))
+                if (answer.isBlank()) {
+                    throw Exception(
+                        "The AI returned an empty response."
+                    )
+                }
+
+                messages.add(
+                    ChatMessage(answer, false)
+                )
+
                 speak(answer)
 
             } catch (error: Exception) {
 
                 messages.add(
                     ChatMessage(
-                        "I couldn't connect: ${error.message}",
+                        "ASTRA encountered a problem: ${error.message}",
                         false
                     )
                 )
@@ -374,11 +506,11 @@ fun AstraScreen(speak: (String) -> Unit) {
 
             Text(
                 "YOUR PERSONAL AI COMPANION",
-                style = MaterialTheme.typography.labelMedium,
-                color = Color.LightGray
+                color = Color.LightGray,
+                style = MaterialTheme.typography.labelMedium
             )
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -391,36 +523,45 @@ fun AstraScreen(speak: (String) -> Unit) {
                 ) {
 
                     Text(
-                        "LOCAL AI MODEL",
+                        "LOCAL GEMMA AI",
                         color = Color(0xFF35C9FF)
                     )
 
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(6.dp))
 
                     Text(
                         modelStatus,
-                        color = Color.White,
-                        style = MaterialTheme.typography.bodyMedium
+                        color = Color.White
                     )
 
-                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "Backend: $backendName",
+                        color = Color.LightGray
+                    )
+
+                    Spacer(Modifier.height(8.dp))
 
                     Button(
                         onClick = {
                             modelPicker.launch(arrayOf("*/*"))
                         },
-                        enabled = !copyingModel,
+                        enabled = !copyingModel && !initializing,
                         modifier = Modifier.fillMaxWidth()
                     ) {
+
                         Text(
-                            if (copyingModel)
+                            if (copyingModel) {
                                 "Copying model..."
-                            else
+                            } else if (initializing) {
+                                "Initialising Gemma..."
+                            } else {
                                 "Select Gemma model"
+                            }
                         )
                     }
 
-                    if (copyingModel) {
+                    if (copyingModel || initializing) {
+
                         LinearProgressIndicator(
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -428,7 +569,7 @@ fun AstraScreen(speak: (String) -> Unit) {
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -441,7 +582,7 @@ fun AstraScreen(speak: (String) -> Unit) {
                 ) {
 
                     Text(
-                        "ONLINE AI CONNECTION",
+                        "OPTIONAL ONLINE AI",
                         color = Color(0xFF35C9FF)
                     )
 
@@ -464,14 +605,14 @@ fun AstraScreen(speak: (String) -> Unit) {
                     OutlinedTextField(
                         value = model,
                         onValueChange = { model = it },
-                        label = { Text("AI model") },
+                        label = { Text("Online AI model") },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
 
             LazyColumn(
                 modifier = Modifier.weight(1f),
@@ -529,6 +670,7 @@ fun AstraScreen(speak: (String) -> Unit) {
                         CircleShape
                     )
                 ) {
+
                     Icon(
                         Icons.Default.Mic,
                         contentDescription = "Speak",
@@ -550,6 +692,7 @@ fun AstraScreen(speak: (String) -> Unit) {
                     onClick = { sendMessage() },
                     enabled = !busy
                 ) {
+
                     Icon(
                         Icons.Default.Send,
                         contentDescription = "Send",
