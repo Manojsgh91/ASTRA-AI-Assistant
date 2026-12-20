@@ -27,7 +27,8 @@ jobs:
           gradle-version: '8.13'
 
       - name: Build ASTRA
-        run: gradle assembleDebug --stacktrace --info
+        run: gradle assembleDebug 
+      --stacktrace --info
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
