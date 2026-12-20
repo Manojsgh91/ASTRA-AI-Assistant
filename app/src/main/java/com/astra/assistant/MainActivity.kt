@@ -1,0 +1,358 @@
+
+package com.astra.assistant
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.util.Locale
+
+data class ChatMessage(val text: String, val fromUser: Boolean)
+
+class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
+
+    private var tts: TextToSpeech? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        tts = TextToSpeech(this, this)
+
+        setContent {
+            AstraScreen(
+                speak = { speak(it) }
+            )
+        }
+    }
+
+    override fun onInit(status: Int) {
+        if (status == TextToSpeech.SUCCESS) {
+            tts?.language = Locale.UK
+        }
+    }
+
+    private fun speak(text: String) {
+        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "astra_reply")
+    }
+
+    override fun onDestroy() {
+        tts?.stop()
+        tts?.shutdown()
+        super.onDestroy()
+    }
+}
+
+@Composable
+fun AstraScreen(speak: (String) -> Unit) {
+    val messages = remember {
+        mutableStateListOf(
+            ChatMessage(
+                "Hello. I am ASTRA, your personal AI companion. How can I help you today?",
+                false
+            )
+        )
+    }
+
+    var input by remember { mutableStateOf("") }
+    var apiKey by remember { mutableStateOf("") }
+    var model by remember { mutableStateOf("gpt-4o-mini") }
+    var endpoint by remember {
+        mutableStateOf("https://api.openai.com/v1/chat/completions")
+    }
+    var listening by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+
+    val scope = rememberCoroutineScope()
+    val client = remember { OkHttpClient() }
+
+    val context = androidx.compose.ui.platform.LocalContext.current
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) listening = true
+    }
+
+    fun startListening() {
+        if (ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+        ) {
+            listening = true
+        } else {
+            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    val speechLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+            if (!spoken.isNullOrBlank()) input = spoken
+        }
+        listening = false
+    }
+
+    LaunchedEffect(listening) {
+        if (listening) {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(
+                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                )
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.UK)
+            }
+            speechLauncher.launch(intent)
+        }
+    }
+
+    fun sendMessage() {
+        val question = input.trim()
+        if (question.isEmpty() || busy) return
+
+        messages.add(ChatMessage(question, true))
+        input = ""
+
+        if (apiKey.isBlank()) {
+            val reply = "Please add your AI API key in settings before starting an AI conversation."
+            messages.add(ChatMessage(reply, false))
+            speak(reply)
+            return
+        }
+
+        busy = true
+
+        scope.launch {
+            try {
+                val answer = withContext(Dispatchers.IO) {
+                    val history = org.json.JSONArray()
+
+                    history.put(
+                        JSONObject()
+                            .put("role", "system")
+                            .put(
+                                "content",
+                                "You are ASTRA, a helpful, warm, intelligent personal AI companion. Be supportive, respectful and honest. Never pretend to have feelings or capabilities you do not have."
+                            )
+                    )
+
+                    messages.takeLast(20).forEach {
+                        history.put(
+                            JSONObject()
+                                .put(
+                                    "role",
+                                    if (it.fromUser) "user" else "assistant"
+                                )
+                                .put("content", it.text)
+                        )
+                    }
+
+                    val payload = JSONObject()
+                        .put("model", model)
+                        .put("messages", history)
+
+                    val body = payload.toString()
+                        .toRequestBody("application/json".toMediaType())
+
+                    val request = Request.Builder()
+                        .url(endpoint)
+                        .addHeader("Authorization", "Bearer $apiKey")
+                        .post(body)
+                        .build()
+
+                    client.newCall(request).execute().use { response ->
+                        val result = response.body?.string().orEmpty()
+
+                        if (!response.isSuccessful) {
+                            throw Exception("API error ${response.code}: $result")
+                        }
+
+                        JSONObject(result)
+                            .getJSONArray("choices")
+                            .getJSONObject(0)
+                            .getJSONObject("message")
+                            .getString("content")
+                    }
+                }
+
+                messages.add(ChatMessage(answer, false))
+                speak(answer)
+
+            } catch (e: Exception) {
+                messages.add(
+                    ChatMessage("I couldn't connect: ${e.message}", false)
+                )
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = Color(0xFF35C9FF),
+            background = Color(0xFF080E1A),
+            surface = Color(0xFF111B2B)
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF080E1A))
+                .padding(16.dp)
+        ) {
+            Text(
+                "ASTRA",
+                style = MaterialTheme.typography.headlineLarge,
+                color = Color(0xFF35C9FF)
+            )
+
+            Text(
+                "YOUR PERSONAL AI COMPANION",
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.LightGray
+            )
+
+            Spacer(Modifier.height(16.dp))
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                color = Color(0xFF111B2B)
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp)
+                ) {
+                    Text("AI CONNECTION", color = Color(0xFF35C9FF))
+                    OutlinedTextField(
+                        value = apiKey,
+                        onValueChange = { apiKey = it },
+                        label = { Text("API key") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = endpoint,
+                        onValueChange = { endpoint = it },
+                        label = { Text("API endpoint") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = model,
+                        onValueChange = { model = it },
+                        label = { Text("AI model") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(messages) { message ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = if (message.fromUser)
+                            Arrangement.End else Arrangement.Start
+                    ) {
+                        Surface(
+                            color = if (message.fromUser)
+                                Color(0xFF164A69)
+                            else Color(0xFF172438),
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Text(
+                                message.text,
+                                modifier = Modifier.padding(12.dp),
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+
+                if (busy) {
+                    item {
+                        Text("ASTRA is thinking...", color = Color(0xFF35C9FF))
+                    }
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                IconButton(
+                    onClick = { startListening() },
+                    modifier = Modifier.background(
+                        Color(0xFF164A69),
+                        CircleShape
+                    )
+                ) {
+                    Icon(
+                        Icons.Default.Mic,
+                        contentDescription = "Speak",
+                        tint = Color.White
+                    )
+                }
+
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text("Talk to ASTRA...") },
+                    maxLines = 3
+                )
+
+                IconButton(
+                    onClick = { sendMessage() },
+                    enabled = !busy
+                ) {
+                    Icon(
+                        Icons.Default.Send,
+                        contentDescription = "Send",
+                        tint = Color(0xFF35C9FF)
+                    )
+                }
+            }
+        }
+    }
+}
