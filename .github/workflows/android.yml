@@ -2,36 +2,38 @@
 name: Build ASTRA APK
 
 on:
-  workflow_dispatch:
   push:
-    branches:
-      - main
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
 
 jobs:
   build:
+    name: Build Android App
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout source
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Set up Java
+      - name: Set Up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle
+      - name: Set Up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
 
       - name: Build ASTRA
-        run: gradle assembleDebug - -stacktrace
-      
-      - name: Upload APK
+        run: gradle assembleDebug --stacktrace
+
+      - name: Upload ASTRA APK
         uses: actions/upload-artifact@v4
         with:
-          name: ASTRA-Android-APK
+          name: ASTRA-debug-APK
           path: app/build/outputs/apk/debug/app-debug.apk
-
+          if-no-files-found: error
