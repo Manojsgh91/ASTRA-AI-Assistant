@@ -1,5 +1,4 @@
 package com.astra.assistant
-
 enum class AstraExpression {
     IDLE,
     LISTENING,
