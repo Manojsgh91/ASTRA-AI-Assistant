@@ -2,6 +2,8 @@
 package com.astra.assistant
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -18,11 +20,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.*
@@ -30,6 +35,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +47,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.Locale
@@ -49,7 +57,12 @@ data class ChatMessage(
     val fromUser: Boolean
 )
 
-class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
+private val AstraBackground = Color(0xFF080E1A)
+private val AstraSurface = Color(0xFF111B2B)
+private val AstraBlue = Color(0xFF35C9FF)
+
+class MainActivity : ComponentActivity(),
+    TextToSpeech.OnInitListener {
 
     private var tts: TextToSpeech? = null
 
@@ -117,33 +130,74 @@ private fun getDisplayName(
     return name
 }
 
+private fun copyToClipboard(
+    context: Context,
+    text: String
+) {
+    val clipboard = context.getSystemService(
+        Context.CLIPBOARD_SERVICE
+    ) as ClipboardManager
+
+    clipboard.setPrimaryClip(
+        ClipData.newPlainText("ASTRA message", text)
+    )
+}
+
 @Composable
 fun AstraScreen(speak: (String) -> Unit) {
 
-    val context =
-        androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val client = remember { OkHttpClient() }
+
+    val preferences = remember {
+        context.getSharedPreferences(
+            "astra_online_settings",
+            Context.MODE_PRIVATE
+        )
+    }
 
     val messages = remember {
         mutableStateListOf(
             ChatMessage(
-                "Hello. I am ASTRA, your personal AI companion. " +
-                    "How can I help you today?",
+                "Hello. I am ASTRA, your personal AI companion. How can I help you today?",
                 false
             )
         )
     }
 
     var input by remember { mutableStateOf("") }
-    var apiKey by remember { mutableStateOf("") }
 
-    var model by remember {
-        mutableStateOf("gpt-4o-mini")
+    var apiKey by remember {
+        mutableStateOf(
+            preferences.getString("api_key", "") ?: ""
+        )
     }
 
     var endpoint by remember {
         mutableStateOf(
-            "https://api.openai.com/v1/chat/completions"
+            preferences.getString(
+                "endpoint",
+                "https://api.openai.com/v1/chat/completions"
+            ) ?: "https://api.openai.com/v1/chat/completions"
         )
+    }
+
+    var model by remember {
+        mutableStateOf(
+            preferences.getString("model", "gpt-4o-mini")
+                ?: "gpt-4o-mini"
+        )
+    }
+
+    var onlineEnabled by remember {
+        mutableStateOf(
+            preferences.getBoolean("online_enabled", false)
+        )
+    }
+
+    var onlineSettingsOpen by remember {
+        mutableStateOf(false)
     }
 
     var listening by remember { mutableStateOf(false) }
@@ -164,9 +218,6 @@ fun AstraScreen(speak: (String) -> Unit) {
     var modelStatus by remember {
         mutableStateOf("Checking for installed Gemma model...")
     }
-
-    val scope = rememberCoroutineScope()
-    val client = remember { OkHttpClient() }
 
     val installedModel = remember {
         File(
@@ -189,14 +240,11 @@ fun AstraScreen(speak: (String) -> Unit) {
 
             backendName = backend
             localReady = true
-
-            modelStatus =
-                "Gemma is ready. Running on $backend."
+            modelStatus = "Gemma is ready."
 
         } catch (error: Exception) {
 
             localReady = false
-
             modelStatus =
                 "Gemma initialisation failed: ${error.message}"
 
@@ -221,6 +269,7 @@ fun AstraScreen(speak: (String) -> Unit) {
     LaunchedEffect(avatarExpression) {
         if (avatarExpression == AstraExpression.SPEAKING) {
             delay(5000)
+
             if (avatarExpression == AstraExpression.SPEAKING) {
                 avatarExpression = AstraExpression.IDLE
             }
@@ -287,7 +336,6 @@ fun AstraScreen(speak: (String) -> Unit) {
         rememberLauncherForActivityResult(
             ActivityResultContracts.RequestPermission()
         ) { granted ->
-
             if (granted) {
                 listening = true
             }
@@ -301,11 +349,8 @@ fun AstraScreen(speak: (String) -> Unit) {
                 Manifest.permission.RECORD_AUDIO
             ) == PackageManager.PERMISSION_GRANTED
         ) {
-
             listening = true
-
         } else {
-
             permissionLauncher.launch(
                 Manifest.permission.RECORD_AUDIO
             )
@@ -368,10 +413,17 @@ fun AstraScreen(speak: (String) -> Unit) {
 
         if (question.isEmpty() || busy) return
 
-        messages.add(
-            ChatMessage(question, true)
-        )
+        if (onlineEnabled && apiKey.isBlank()) {
+            messages.add(
+                ChatMessage(
+                    "Please open Online AI settings and enter your API key first.",
+                    false
+                )
+            )
+            return
+        }
 
+        messages.add(ChatMessage(question, true))
         input = ""
         busy = true
         avatarExpression = AstraExpression.THINKING
@@ -384,40 +436,31 @@ fun AstraScreen(speak: (String) -> Unit) {
 
             try {
 
-                val answer = if (localReady) {
-
-                    LocalGemmaEngine.generate(question)
-
-                } else if (apiKey.isNotBlank()) {
+                val answer = if (onlineEnabled) {
 
                     withContext(Dispatchers.IO) {
 
-                        val history = org.json.JSONArray()
+                        val history = JSONArray()
 
                         history.put(
                             JSONObject()
                                 .put("role", "system")
                                 .put(
                                     "content",
-                                    "You are ASTRA, a warm, helpful " +
-                                        "and intelligent personal AI " +
-                                        "companion. Be supportive, " +
-                                        "respectful and honest."
+                                    "You are ASTRA, a warm, helpful and intelligent personal AI companion. Be supportive, respectful and honest."
                                 )
                         )
 
-                        historyMessages.forEach {
+                        historyMessages.forEach { message ->
 
                             history.put(
                                 JSONObject()
                                     .put(
                                         "role",
-                                        if (it.fromUser)
-                                            "user"
-                                        else
-                                            "assistant"
+                                        if (message.fromUser) "user"
+                                        else "assistant"
                                     )
-                                    .put("content", it.text)
+                                    .put("content", message.text)
                             )
                         }
 
@@ -460,32 +503,34 @@ fun AstraScreen(speak: (String) -> Unit) {
                             }
                     }
 
+                } else if (localReady) {
+
+                    LocalGemmaEngine.generate(question)
+
                 } else {
 
                     throw Exception(
                         if (initializing) {
                             "Gemma is still loading. Please wait."
                         } else {
-                            "Local Gemma is not ready. " +
-                                "Check the model installation status."
+                            "Local Gemma is not ready. Select your model or enable Online AI."
                         }
                     )
                 }
 
                 if (answer.isBlank()) {
-                    throw Exception(
-                        "The AI returned an empty response."
-                    )
+                    throw Exception("The AI returned an empty response.")
                 }
 
-                messages.add(
-                    ChatMessage(answer, false)
-                )
+                messages.add(ChatMessage(answer, false))
 
                 avatarExpression = AstraExpression.SPEAKING
                 speak(answer)
 
-                delay((answer.length * 45L).coerceIn(5000L, 20000L))
+                delay(
+                    (answer.length * 45L)
+                        .coerceIn(5000L, 20000L)
+                )
 
                 if (avatarExpression == AstraExpression.SPEAKING) {
                     avatarExpression = AstraExpression.IDLE
@@ -513,251 +558,486 @@ fun AstraScreen(speak: (String) -> Unit) {
 
     MaterialTheme(
         colorScheme = darkColorScheme(
-            primary = Color(0xFF35C9FF),
-            background = Color(0xFF080E1A),
-            surface = Color(0xFF111B2B)
+            primary = AstraBlue,
+            background = AstraBackground,
+            surface = AstraSurface
         )
     ) {
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color(0xFF080E1A))
-                .padding(16.dp)
-        ) {
+        if (onlineSettingsOpen) {
 
-            Text(
-                "ASTRA",
-                style = MaterialTheme.typography.headlineLarge,
-                color = Color(0xFF35C9FF)
-            )
+            // FULL-SCREEN ONLINE AI SETTINGS
 
-            Text(
-                "YOUR PERSONAL AI COMPANION",
-                color = Color.LightGray,
-                style = MaterialTheme.typography.labelMedium
-            )
-
-            Spacer(Modifier.height(8.dp))
-
-            // Animated avatar
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(AstraBackground)
+                    .padding(20.dp)
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    AstraAvatar(
-                        expression = avatarExpression,
-                        modifier = Modifier.size(190.dp)
-                    )
+
+                    IconButton(
+                        onClick = {
+                            onlineSettingsOpen = false
+                        }
+                    ) {
+                        Icon(
+                            Icons.Default.ArrowBack,
+                            contentDescription = "Back",
+                            tint = Color.White
+                        )
+                    }
+
+                    Spacer(Modifier.width(8.dp))
 
                     Text(
-                        when (avatarExpression) {
-                            AstraExpression.IDLE -> "ASTRA is here"
-                            AstraExpression.LISTENING -> "Listening to you..."
-                            AstraExpression.THINKING -> "Thinking..."
-                            AstraExpression.SPEAKING -> "Speaking..."
-                            AstraExpression.HAPPY -> "Happy"
-                            AstraExpression.CONCERNED -> "I'm here with you"
-                            AstraExpression.SURPRISED -> "Oh!"
-                        },
-                        color = Color(0xFF35C9FF),
-                        style = MaterialTheme.typography.labelLarge
+                        "ONLINE AI SETTINGS",
+                        color = AstraBlue,
+                        style = MaterialTheme.typography.titleLarge
                     )
                 }
-            }
 
-            Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(28.dp))
 
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = Color(0xFF111B2B)
-            ) {
+                Icon(
+                    Icons.Default.Cloud,
+                    contentDescription = null,
+                    tint = AstraBlue,
+                    modifier = Modifier.size(52.dp)
+                )
 
-                Column(
-                    modifier = Modifier.padding(12.dp)
+                Spacer(Modifier.height(16.dp))
+
+                Text(
+                    "Connect ASTRA to Online AI",
+                    color = Color.White,
+                    style = MaterialTheme.typography.headlineSmall
+                )
+
+                Spacer(Modifier.height(8.dp))
+
+                Text(
+                    "Online AI is optional. ASTRA can continue using your installed local Gemma model when this feature is disabled.",
+                    color = Color.LightGray
+                )
+
+                Spacer(Modifier.height(24.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
 
-                    Text(
-                        "LOCAL GEMMA AI",
-                        color = Color(0xFF35C9FF)
-                    )
-
-                    Spacer(Modifier.height(6.dp))
-
-                    Text(
-                        modelStatus,
-                        color = Color.White
-                    )
-
-                    Text(
-                        "Backend: $backendName",
-                        color = Color.LightGray
-                    )
-
-                    Spacer(Modifier.height(8.dp))
-
-                    Button(
-                        onClick = {
-                            modelPicker.launch(arrayOf("*/*"))
-                        },
-                        enabled = !copyingModel && !initializing,
-                        modifier = Modifier.fillMaxWidth()
+                    Column(
+                        modifier = Modifier.weight(1f)
                     ) {
+                        Text(
+                            "Enable Online AI",
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleMedium
+                        )
 
                         Text(
-                            if (copyingModel) {
-                                "Copying model..."
-                            } else if (initializing) {
-                                "Initialising Gemma..."
-                            } else {
-                                "Select Gemma model"
-                            }
+                            "Use your API connection for replies",
+                            color = Color.LightGray,
+                            style = MaterialTheme.typography.bodySmall
                         )
                     }
 
-                    if (copyingModel || initializing) {
-                        LinearProgressIndicator(
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
+                    Switch(
+                        checked = onlineEnabled,
+                        onCheckedChange = {
+                            onlineEnabled = it
+                        }
+                    )
                 }
+
+                Spacer(Modifier.height(20.dp))
+
+                OutlinedTextField(
+                    value = apiKey,
+                    onValueChange = { apiKey = it },
+                    label = { Text("API key") },
+                    placeholder = { Text("Enter your API key") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    visualTransformation =
+                        PasswordVisualTransformation()
+                )
+
+                Spacer(Modifier.height(14.dp))
+
+                OutlinedTextField(
+                    value = endpoint,
+                    onValueChange = { endpoint = it },
+                    label = { Text("API endpoint") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+
+                Spacer(Modifier.height(14.dp))
+
+                OutlinedTextField(
+                    value = model,
+                    onValueChange = { model = it },
+                    label = { Text("Online AI model") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+
+                Spacer(Modifier.height(12.dp))
+
+                Text(
+                    "The default values are for an OpenAI-compatible API. Other providers may require different values.",
+                    color = Color.LightGray,
+                    style = MaterialTheme.typography.bodySmall
+                )
+
+                Spacer(Modifier.weight(1f))
+
+                Button(
+                    onClick = {
+
+                        preferences.edit()
+                            .putString("api_key", apiKey.trim())
+                            .putString("endpoint", endpoint.trim())
+                            .putString("model", model.trim())
+                            .putBoolean("online_enabled", onlineEnabled)
+                            .apply()
+
+                        apiKey = apiKey.trim()
+                        endpoint = endpoint.trim()
+                        model = model.trim()
+
+                        onlineSettingsOpen = false
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp),
+                    enabled = endpoint.isNotBlank() &&
+                        model.isNotBlank()
+                ) {
+                    Text("SAVE SETTINGS")
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                OutlinedButton(
+                    onClick = {
+                        onlineEnabled = false
+                        apiKey = ""
+
+                        preferences.edit()
+                            .putBoolean("online_enabled", false)
+                            .putString("api_key", "")
+                            .apply()
+
+                        onlineSettingsOpen = false
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("DISABLE ONLINE AI AND CLEAR KEY")
+                }
+
+                Spacer(Modifier.height(12.dp))
             }
 
-            Spacer(Modifier.height(10.dp))
+        } else {
 
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = Color(0xFF111B2B)
+            // MAIN CHAT SCREEN
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(AstraBackground)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
 
-                Column(
-                    modifier = Modifier.padding(12.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
 
-                    Text(
-                        "OPTIONAL ONLINE AI",
-                        color = Color(0xFF35C9FF)
-                    )
+                    Column {
+                        Text(
+                            "ASTRA",
+                            style = MaterialTheme.typography.headlineLarge,
+                            color = AstraBlue
+                        )
 
-                    OutlinedTextField(
-                        value = apiKey,
-                        onValueChange = { apiKey = it },
-                        label = { Text("API key") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
+                        Text(
+                            "YOUR PERSONAL AI COMPANION",
+                            color = Color.LightGray,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
 
-                    OutlinedTextField(
-                        value = endpoint,
-                        onValueChange = { endpoint = it },
-                        label = { Text("API endpoint") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-
-                    OutlinedTextField(
-                        value = model,
-                        onValueChange = { model = it },
-                        label = { Text("Online AI model") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-
-                items(messages) { message ->
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement =
-                            if (message.fromUser)
-                                Arrangement.End
-                            else
-                                Arrangement.Start
+                    OutlinedButton(
+                        onClick = {
+                            onlineSettingsOpen = true
+                        }
                     ) {
 
-                        Surface(
-                            color =
-                                if (message.fromUser)
-                                    Color(0xFF164A69)
-                                else
-                                    Color(0xFF172438),
-                            shape = RoundedCornerShape(16.dp)
+                        Icon(
+                            Icons.Default.Cloud,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+
+                        Spacer(Modifier.width(6.dp))
+
+                        Text("Online AI")
+                    }
+                }
+
+                Spacer(Modifier.height(6.dp))
+
+                // AVATAR
+
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+
+                        AstraAvatar(
+                            expression = avatarExpression,
+                            modifier = Modifier.size(145.dp)
+                        )
+
+                        Text(
+                            when (avatarExpression) {
+                                AstraExpression.IDLE -> "ASTRA is here"
+                                AstraExpression.LISTENING -> "Listening to you..."
+                                AstraExpression.THINKING -> "Thinking..."
+                                AstraExpression.SPEAKING -> "Speaking..."
+                                AstraExpression.HAPPY -> "Happy"
+                                AstraExpression.CONCERNED -> "I'm here with you"
+                                AstraExpression.SURPRISED -> "Oh!"
+                            },
+                            color = AstraBlue,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(6.dp))
+
+                // MODEL STATUS
+
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = AstraSurface
+                ) {
+
+                    Row(
+                        modifier = Modifier.padding(
+                            horizontal = 12.dp,
+                            vertical = 8.dp
+                        ),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+
+                        Column(
+                            modifier = Modifier.weight(1f)
                         ) {
 
-                            SelectionContainer {
+                            Text(
+                                if (onlineEnabled) {
+                                    "ONLINE AI ENABLED"
+                                } else {
+                                    "LOCAL GEMMA AI"
+                                },
+                                color = AstraBlue,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+
+                            Text(
+                                if (onlineEnabled) {
+                                    "Using your online AI connection"
+                                } else {
+                                    modelStatus
+                                },
+                                color = Color.LightGray,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 2
+                            )
+
+                            if (!onlineEnabled) {
                                 Text(
-                                    message.text,
-                                    modifier = Modifier.padding(12.dp),
-                                    color = Color.White
+                                    "Backend: $backendName",
+                                    color = Color.Gray,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                        }
+
+                        if (!onlineEnabled) {
+
+                            TextButton(
+                                onClick = {
+                                    modelPicker.launch(arrayOf("*/*"))
+                                },
+                                enabled = !copyingModel && !initializing
+                            ) {
+                                Text(
+                                    if (copyingModel || initializing) {
+                                        "Loading..."
+                                    } else {
+                                        "Model"
+                                    }
                                 )
                             }
                         }
                     }
                 }
 
-                if (busy) {
-                    item {
-                        Text(
-                            "ASTRA is thinking...",
-                            color = Color(0xFF35C9FF)
-                        )
+                if (copyingModel || initializing) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                // CHAT MESSAGES WITH COPY BUTTONS
+
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+
+                    itemsIndexed(messages) { index, message ->
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement =
+                                if (message.fromUser) {
+                                    Arrangement.End
+                                } else {
+                                    Arrangement.Start
+                                }
+                        ) {
+
+                            Surface(
+                                color =
+                                    if (message.fromUser) {
+                                        Color(0xFF164A69)
+                                    } else {
+                                        Color(0xFF172438)
+                                    },
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.widthIn(max = 310.dp)
+                            ) {
+
+                                Column(
+                                    modifier = Modifier.padding(10.dp)
+                                ) {
+
+                                    SelectionContainer {
+                                        Text(
+                                            message.text,
+                                            color = Color.White
+                                        )
+                                    }
+
+                                    Spacer(Modifier.height(4.dp))
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+
+                                        IconButton(
+                                            onClick = {
+                                                copyToClipboard(
+                                                    context,
+                                                    message.text
+                                                )
+                                            },
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+
+                                            Icon(
+                                                Icons.Default.ContentCopy,
+                                                contentDescription = "Copy message",
+                                                tint = AstraBlue,
+                                                modifier = Modifier.size(17.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (busy) {
+                        item {
+                            Text(
+                                "ASTRA is thinking...",
+                                color = AstraBlue
+                            )
+                        }
                     }
                 }
-            }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+                Spacer(Modifier.height(8.dp))
 
-                IconButton(
-                    onClick = { startListening() },
-                    modifier = Modifier.background(
-                        Color(0xFF164A69),
-                        CircleShape
-                    )
+                // MESSAGE INPUT
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
 
-                    Icon(
-                        Icons.Default.Mic,
-                        contentDescription = "Speak",
-                        tint = Color.White
+                    IconButton(
+                        onClick = { startListening() },
+                        modifier = Modifier.background(
+                            Color(0xFF164A69),
+                            CircleShape
+                        )
+                    ) {
+
+                        Icon(
+                            Icons.Default.Mic,
+                            contentDescription = "Speak",
+                            tint = Color.White
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = { input = it },
+                        modifier = Modifier.weight(1f),
+                        placeholder = {
+                            Text("Talk to ASTRA...")
+                        },
+                        maxLines = 3
                     )
-                }
 
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it },
-                    modifier = Modifier.weight(1f),
-                    placeholder = {
-                        Text("Talk to ASTRA...")
-                    },
-                    maxLines = 3
-                )
+                    IconButton(
+                        onClick = { sendMessage() },
+                        enabled = !busy
+                    ) {
 
-                IconButton(
-                    onClick = { sendMessage() },
-                    enabled = !busy
-                ) {
-
-                    Icon(
-                        Icons.Default.Send,
-                        contentDescription = "Send",
-                        tint = Color(0xFF35C9FF)
-                    )
+                        Icon(
+                            Icons.Default.Send,
+                            contentDescription = "Send",
+                            tint = AstraBlue
+                        )
+                    }
                 }
             }
         }
