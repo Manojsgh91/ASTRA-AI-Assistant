@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Send
@@ -32,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -132,7 +134,6 @@ fun AstraScreen(speak: (String) -> Unit) {
     }
 
     var input by remember { mutableStateOf("") }
-
     var apiKey by remember { mutableStateOf("") }
 
     var model by remember {
@@ -151,6 +152,10 @@ fun AstraScreen(speak: (String) -> Unit) {
     var localReady by remember { mutableStateOf(false) }
     var initializing by remember { mutableStateOf(false) }
     var copyingModel by remember { mutableStateOf(false) }
+
+    var avatarExpression by remember {
+        mutableStateOf(AstraExpression.IDLE)
+    }
 
     var backendName by remember {
         mutableStateOf("Not initialised")
@@ -210,6 +215,15 @@ fun AstraScreen(speak: (String) -> Unit) {
         } else {
             modelStatus =
                 "No installed Gemma model found. Select your model."
+        }
+    }
+
+    LaunchedEffect(avatarExpression) {
+        if (avatarExpression == AstraExpression.SPEAKING) {
+            delay(5000)
+            if (avatarExpression == AstraExpression.SPEAKING) {
+                avatarExpression = AstraExpression.IDLE
+            }
         }
     }
 
@@ -320,11 +334,14 @@ fun AstraScreen(speak: (String) -> Unit) {
             }
 
             listening = false
+            avatarExpression = AstraExpression.IDLE
         }
 
     LaunchedEffect(listening) {
 
         if (listening) {
+
+            avatarExpression = AstraExpression.LISTENING
 
             val intent = Intent(
                 RecognizerIntent.ACTION_RECOGNIZE_SPEECH
@@ -357,6 +374,7 @@ fun AstraScreen(speak: (String) -> Unit) {
 
         input = ""
         busy = true
+        avatarExpression = AstraExpression.THINKING
 
         val historyMessages = messages
             .toList()
@@ -368,12 +386,10 @@ fun AstraScreen(speak: (String) -> Unit) {
 
                 val answer = if (localReady) {
 
-                    // Local Gemma is the primary AI.
                     LocalGemmaEngine.generate(question)
 
                 } else if (apiKey.isNotBlank()) {
 
-                    // Optional online alternative.
                     withContext(Dispatchers.IO) {
 
                         val history = org.json.JSONArray()
@@ -466,9 +482,18 @@ fun AstraScreen(speak: (String) -> Unit) {
                     ChatMessage(answer, false)
                 )
 
+                avatarExpression = AstraExpression.SPEAKING
                 speak(answer)
 
+                delay((answer.length * 45L).coerceIn(5000L, 20000L))
+
+                if (avatarExpression == AstraExpression.SPEAKING) {
+                    avatarExpression = AstraExpression.IDLE
+                }
+
             } catch (error: Exception) {
+
+                avatarExpression = AstraExpression.CONCERNED
 
                 messages.add(
                     ChatMessage(
@@ -476,6 +501,9 @@ fun AstraScreen(speak: (String) -> Unit) {
                         false
                     )
                 )
+
+                delay(1800)
+                avatarExpression = AstraExpression.IDLE
 
             } finally {
                 busy = false
@@ -510,7 +538,38 @@ fun AstraScreen(speak: (String) -> Unit) {
                 style = MaterialTheme.typography.labelMedium
             )
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(8.dp))
+
+            // Animated avatar
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    AstraAvatar(
+                        expression = avatarExpression,
+                        modifier = Modifier.size(190.dp)
+                    )
+
+                    Text(
+                        when (avatarExpression) {
+                            AstraExpression.IDLE -> "ASTRA is here"
+                            AstraExpression.LISTENING -> "Listening to you..."
+                            AstraExpression.THINKING -> "Thinking..."
+                            AstraExpression.SPEAKING -> "Speaking..."
+                            AstraExpression.HAPPY -> "Happy"
+                            AstraExpression.CONCERNED -> "I'm here with you"
+                            AstraExpression.SURPRISED -> "Oh!"
+                        },
+                        color = Color(0xFF35C9FF),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -561,7 +620,6 @@ fun AstraScreen(speak: (String) -> Unit) {
                     }
 
                     if (copyingModel || initializing) {
-
                         LinearProgressIndicator(
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -639,11 +697,13 @@ fun AstraScreen(speak: (String) -> Unit) {
                             shape = RoundedCornerShape(16.dp)
                         ) {
 
-                            Text(
-                                message.text,
-                                modifier = Modifier.padding(12.dp),
-                                color = Color.White
-                            )
+                            SelectionContainer {
+                                Text(
+                                    message.text,
+                                    modifier = Modifier.padding(12.dp),
+                                    color = Color.White
+                                )
+                            }
                         }
                     }
                 }
