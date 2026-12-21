@@ -207,8 +207,9 @@ fun AstraScreen(speak: (String) -> Unit) {
     var initializing by remember { mutableStateOf(false) }
     var copyingModel by remember { mutableStateOf(false) }
 
+    // FIX: Explicitly declare the state type.
     var avatarExpression by remember {
-        mutableStateOf(AstraExpression.IDLE)
+        mutableStateOf<AstraExpression>(AstraExpression.IDLE)
     }
 
     var backendName by remember {
