@@ -1,0 +1,11 @@
+package com.astra.assistant
+
+enum class AstraExpression {
+    IDLE,
+    LISTENING,
+    THINKING,
+    SPEAKING,
+    HAPPY,
+    CONCERNED,
+    SURPRISED
+}
