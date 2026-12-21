@@ -566,8 +566,6 @@ fun AstraScreen(speak: (String) -> Unit) {
 
         if (onlineSettingsOpen) {
 
-            // FULL-SCREEN ONLINE AI SETTINGS
-
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -748,14 +746,14 @@ fun AstraScreen(speak: (String) -> Unit) {
 
         } else {
 
-            // MAIN CHAT SCREEN
-
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(AstraBackground)
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
+
+                // HEADER
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -797,10 +795,12 @@ fun AstraScreen(speak: (String) -> Unit) {
 
                 Spacer(Modifier.height(6.dp))
 
-                // AVATAR
+                // REAL 3D AVATAR
 
                 Box(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(190.dp),
                     contentAlignment = Alignment.Center
                 ) {
 
@@ -808,9 +808,11 @@ fun AstraScreen(speak: (String) -> Unit) {
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
 
-                        AstraAvatar(
-                            expression = avatarExpression,
-                            modifier = Modifier.size(145.dp)
+                        Astra3DAvatar(
+                            modifier = Modifier.size(
+                                width = 190.dp,
+                                height = 155.dp
+                            )
                         )
 
                         Text(
@@ -909,7 +911,7 @@ fun AstraScreen(speak: (String) -> Unit) {
 
                 Spacer(Modifier.height(8.dp))
 
-                // CHAT MESSAGES WITH COPY BUTTONS
+                // CHAT MESSAGES
 
                 LazyColumn(
                     modifier = Modifier
