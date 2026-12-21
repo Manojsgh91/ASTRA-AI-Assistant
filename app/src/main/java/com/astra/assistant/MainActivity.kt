@@ -57,6 +57,19 @@ data class ChatMessage(
     val fromUser: Boolean
 )
 
+// ASTRA AVATAR EXPRESSIONS
+// Defined here so MainActivity can always access them.
+
+enum class AstraExpression {
+    IDLE,
+    LISTENING,
+    THINKING,
+    SPEAKING,
+    HAPPY,
+    CONCERNED,
+    SURPRISED
+}
+
 private val AstraBackground = Color(0xFF080E1A)
 private val AstraSurface = Color(0xFF111B2B)
 private val AstraBlue = Color(0xFF35C9FF)
@@ -207,7 +220,6 @@ fun AstraScreen(speak: (String) -> Unit) {
     var initializing by remember { mutableStateOf(false) }
     var copyingModel by remember { mutableStateOf(false) }
 
-    // FIX: Explicitly declare the state type.
     var avatarExpression by remember {
         mutableStateOf<AstraExpression>(AstraExpression.IDLE)
     }
