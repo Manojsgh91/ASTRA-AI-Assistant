@@ -5,13 +5,11 @@ import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
-import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -26,10 +24,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -57,17 +58,9 @@ data class ChatMessage(
     val fromUser: Boolean
 )
 
-// ASTRA AVATAR EXPRESSIONS
-// Defined here so MainActivity can always access them.
-
 enum class AstraExpression {
-    IDLE,
-    LISTENING,
-    THINKING,
-    SPEAKING,
-    HAPPY,
-    CONCERNED,
-    SURPRISED
+    IDLE, LISTENING, THINKING, SPEAKING,
+    HAPPY, CONCERNED, SURPRISED
 }
 
 private val AstraBackground = Color(0xFF080E1A)
@@ -117,7 +110,6 @@ private fun getDisplayName(
     context: Context,
     uri: Uri
 ): String? {
-
     var name: String? = null
 
     val cursor: Cursor? = context.contentResolver.query(
@@ -133,13 +125,9 @@ private fun getDisplayName(
             val index = it.getColumnIndex(
                 OpenableColumns.DISPLAY_NAME
             )
-
-            if (index >= 0) {
-                name = it.getString(index)
-            }
+            if (index >= 0) name = it.getString(index)
         }
     }
-
     return name
 }
 
@@ -173,7 +161,7 @@ fun AstraScreen(speak: (String) -> Unit) {
     val messages = remember {
         mutableStateListOf(
             ChatMessage(
-                "Hello. I am ASTRA, your personal AI companion. How can I help you today?",
+                "Hello. I am ASTRA, your personal AI companion. Say Hey ASTRA when you are ready.",
                 false
             )
         )
@@ -213,15 +201,18 @@ fun AstraScreen(speak: (String) -> Unit) {
         mutableStateOf(false)
     }
 
-    var listening by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
+    var showChat by remember { mutableStateOf(false) }
+    var voiceEnabled by remember { mutableStateOf(false) }
+    var conversationActive by remember { mutableStateOf(false) }
+    var voiceStatus by remember { mutableStateOf("Voice is off") }
 
+    var busy by remember { mutableStateOf(false) }
     var localReady by remember { mutableStateOf(false) }
     var initializing by remember { mutableStateOf(false) }
     var copyingModel by remember { mutableStateOf(false) }
 
     var avatarExpression by remember {
-        mutableStateOf<AstraExpression>(AstraExpression.IDLE)
+        mutableStateOf(AstraExpression.IDLE)
     }
 
     var backendName by remember {
@@ -240,7 +231,6 @@ fun AstraScreen(speak: (String) -> Unit) {
     }
 
     suspend fun initialiseGemma(file: File) {
-
         initializing = true
         localReady = false
         modelStatus = "Initialising Gemma. Please wait..."
@@ -250,24 +240,19 @@ fun AstraScreen(speak: (String) -> Unit) {
                 file,
                 context.cacheDir
             )
-
             backendName = backend
             localReady = true
             modelStatus = "Gemma is ready."
-
         } catch (error: Exception) {
-
             localReady = false
             modelStatus =
                 "Gemma initialisation failed: ${error.message}"
-
         } finally {
             initializing = false
         }
     }
 
     LaunchedEffect(Unit) {
-
         if (
             installedModel.exists() &&
             installedModel.length() > 1_000_000_000L
@@ -282,7 +267,6 @@ fun AstraScreen(speak: (String) -> Unit) {
     LaunchedEffect(avatarExpression) {
         if (avatarExpression == AstraExpression.SPEAKING) {
             delay(5000)
-
             if (avatarExpression == AstraExpression.SPEAKING) {
                 avatarExpression = AstraExpression.IDLE
             }
@@ -292,29 +276,20 @@ fun AstraScreen(speak: (String) -> Unit) {
     val modelPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
-
         if (uri != null) {
-
             val fileName = getDisplayName(context, uri)
 
             if (
                 fileName.isNullOrBlank() ||
-                !fileName.lowercase(Locale.ROOT)
-                    .endsWith(".litertlm")
+                !fileName.lowercase(Locale.ROOT).endsWith(".litertlm")
             ) {
-
-                modelStatus =
-                    "Please select a .litertlm model file."
-
+                modelStatus = "Please select a .litertlm model file."
             } else {
-
                 copyingModel = true
                 modelStatus = "Copying Gemma model..."
 
                 scope.launch {
-
                     try {
-
                         val savedFile = ModelStorage.copyModel(
                             context,
                             uri
@@ -331,12 +306,9 @@ fun AstraScreen(speak: (String) -> Unit) {
                         )
 
                         initialiseGemma(savedFile)
-
                     } catch (error: Exception) {
-
                         modelStatus =
                             "Model installation failed: ${error.message}"
-
                     } finally {
                         copyingModel = false
                     }
@@ -350,19 +322,26 @@ fun AstraScreen(speak: (String) -> Unit) {
             ActivityResultContracts.RequestPermission()
         ) { granted ->
             if (granted) {
-                listening = true
+                voiceEnabled = true
+            } else {
+                voiceStatus = "Microphone permission was denied."
             }
         }
 
-    fun startListening() {
-
-        if (
+    fun toggleVoice() {
+        if (voiceEnabled) {
+            voiceEnabled = false
+            conversationActive = false
+            voiceStatus = "Microphone is off."
+            avatarExpression = AstraExpression.IDLE
+        } else if (
             ContextCompat.checkSelfPermission(
                 context,
                 Manifest.permission.RECORD_AUDIO
             ) == PackageManager.PERMISSION_GRANTED
         ) {
-            listening = true
+            voiceEnabled = true
+            voiceStatus = "Voice enabled. Say Hey ASTRA."
         } else {
             permissionLauncher.launch(
                 Manifest.permission.RECORD_AUDIO
@@ -370,59 +349,8 @@ fun AstraScreen(speak: (String) -> Unit) {
         }
     }
 
-    val speechLauncher =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.StartActivityForResult()
-        ) { result ->
-
-            if (
-                result.resultCode ==
-                android.app.Activity.RESULT_OK
-            ) {
-
-                val spoken = result.data
-                    ?.getStringArrayListExtra(
-                        RecognizerIntent.EXTRA_RESULTS
-                    )
-                    ?.firstOrNull()
-
-                if (!spoken.isNullOrBlank()) {
-                    input = spoken
-                }
-            }
-
-            listening = false
-            avatarExpression = AstraExpression.IDLE
-        }
-
-    LaunchedEffect(listening) {
-
-        if (listening) {
-
-            avatarExpression = AstraExpression.LISTENING
-
-            val intent = Intent(
-                RecognizerIntent.ACTION_RECOGNIZE_SPEECH
-            ).apply {
-
-                putExtra(
-                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-                )
-
-                putExtra(
-                    RecognizerIntent.EXTRA_LANGUAGE,
-                    Locale.UK
-                )
-            }
-
-            speechLauncher.launch(intent)
-        }
-    }
-
-    fun sendMessage() {
-
-        val question = input.trim()
+    fun sendMessage(questionText: String? = null) {
+        val question = (questionText ?: input).trim()
 
         if (question.isEmpty() || busy) return
 
@@ -433,6 +361,7 @@ fun AstraScreen(speak: (String) -> Unit) {
                     false
                 )
             )
+            showChat = true
             return
         }
 
@@ -440,19 +369,14 @@ fun AstraScreen(speak: (String) -> Unit) {
         input = ""
         busy = true
         avatarExpression = AstraExpression.THINKING
+        showChat = true
 
-        val historyMessages = messages
-            .toList()
-            .takeLast(20)
+        val historyMessages = messages.toList().takeLast(20)
 
         scope.launch {
-
             try {
-
                 val answer = if (onlineEnabled) {
-
                     withContext(Dispatchers.IO) {
-
                         val history = JSONArray()
 
                         history.put(
@@ -465,7 +389,6 @@ fun AstraScreen(speak: (String) -> Unit) {
                         )
 
                         historyMessages.forEach { message ->
-
                             history.put(
                                 JSONObject()
                                     .put(
@@ -481,10 +404,9 @@ fun AstraScreen(speak: (String) -> Unit) {
                             .put("model", model)
                             .put("messages", history)
 
-                        val body = payload.toString()
-                            .toRequestBody(
-                                "application/json".toMediaType()
-                            )
+                        val body = payload.toString().toRequestBody(
+                            "application/json".toMediaType()
+                        )
 
                         val request = Request.Builder()
                             .url(endpoint)
@@ -498,7 +420,6 @@ fun AstraScreen(speak: (String) -> Unit) {
                         client.newCall(request)
                             .execute()
                             .use { response ->
-
                                 val result =
                                     response.body?.string().orEmpty()
 
@@ -515,13 +436,9 @@ fun AstraScreen(speak: (String) -> Unit) {
                                     .getString("content")
                             }
                     }
-
                 } else if (localReady) {
-
                     LocalGemmaEngine.generate(question)
-
                 } else {
-
                     throw Exception(
                         if (initializing) {
                             "Gemma is still loading. Please wait."
@@ -536,21 +453,20 @@ fun AstraScreen(speak: (String) -> Unit) {
                 }
 
                 messages.add(ChatMessage(answer, false))
-
                 avatarExpression = AstraExpression.SPEAKING
                 speak(answer)
 
                 delay(
-                    (answer.length * 45L)
-                        .coerceIn(5000L, 20000L)
+                    (answer.length * 45L).coerceIn(
+                        5000L,
+                        20000L
+                    )
                 )
 
                 if (avatarExpression == AstraExpression.SPEAKING) {
                     avatarExpression = AstraExpression.IDLE
                 }
-
             } catch (error: Exception) {
-
                 avatarExpression = AstraExpression.CONCERNED
 
                 messages.add(
@@ -562,12 +478,55 @@ fun AstraScreen(speak: (String) -> Unit) {
 
                 delay(1800)
                 avatarExpression = AstraExpression.IDLE
-
             } finally {
                 busy = false
             }
         }
     }
+
+    AstraVoiceController(
+        enabled = voiceEnabled && !busy && !onlineSettingsOpen,
+        onStatus = { voiceStatus = it },
+        onPhrase = { phrase ->
+            val spoken = phrase.trim()
+            val lower = spoken.lowercase(Locale.UK)
+
+            when {
+                lower.contains("goodbye astra") ||
+                lower.contains("goodbye aster") -> {
+                    conversationActive = false
+                    voiceStatus = "Conversation ended. Say Hey ASTRA."
+                    speak("Goodbye. I'll be here when you need me.")
+                }
+
+                lower.startsWith("hey astra") ||
+                lower.startsWith("hey aster") -> {
+                    conversationActive = true
+
+                    val question = spoken
+                        .replace(
+                            Regex(
+                                "^(hey\\s+astra|hey\\s+aster)[,\\s]*",
+                                RegexOption.IGNORE_CASE
+                            ),
+                            ""
+                        )
+                        .trim()
+
+                    if (question.isNotBlank()) {
+                        sendMessage(question)
+                    } else {
+                        voiceStatus = "I'm listening."
+                        speak("Yes, I'm listening.")
+                    }
+                }
+
+                conversationActive -> {
+                    sendMessage(spoken)
+                }
+            }
+        }
+    )
 
     MaterialTheme(
         colorScheme = darkColorScheme(
@@ -576,20 +535,16 @@ fun AstraScreen(speak: (String) -> Unit) {
             surface = AstraSurface
         )
     ) {
-
         if (onlineSettingsOpen) {
-
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(AstraBackground)
                     .padding(20.dp)
             ) {
-
                 Row(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-
                     IconButton(
                         onClick = {
                             onlineSettingsOpen = false
@@ -642,16 +597,12 @@ fun AstraScreen(speak: (String) -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-
-                    Column(
-                        modifier = Modifier.weight(1f)
-                    ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             "Enable Online AI",
                             color = Color.White,
                             style = MaterialTheme.typography.titleMedium
                         )
-
                         Text(
                             "Use your API connection for replies",
                             color = Color.LightGray,
@@ -661,9 +612,7 @@ fun AstraScreen(speak: (String) -> Unit) {
 
                     Switch(
                         checked = onlineEnabled,
-                        onCheckedChange = {
-                            onlineEnabled = it
-                        }
+                        onCheckedChange = { onlineEnabled = it }
                     )
                 }
 
@@ -673,11 +622,9 @@ fun AstraScreen(speak: (String) -> Unit) {
                     value = apiKey,
                     onValueChange = { apiKey = it },
                     label = { Text("API key") },
-                    placeholder = { Text("Enter your API key") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    visualTransformation =
-                        PasswordVisualTransformation()
+                    visualTransformation = PasswordVisualTransformation()
                 )
 
                 Spacer(Modifier.height(14.dp))
@@ -703,7 +650,7 @@ fun AstraScreen(speak: (String) -> Unit) {
                 Spacer(Modifier.height(12.dp))
 
                 Text(
-                    "The default values are for an OpenAI-compatible API. Other providers may require different values.",
+                    "The default values are for an OpenAI-compatible API.",
                     color = Color.LightGray,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -712,7 +659,6 @@ fun AstraScreen(speak: (String) -> Unit) {
 
                 Button(
                     onClick = {
-
                         preferences.edit()
                             .putString("api_key", apiKey.trim())
                             .putString("endpoint", endpoint.trim())
@@ -723,14 +669,12 @@ fun AstraScreen(speak: (String) -> Unit) {
                         apiKey = apiKey.trim()
                         endpoint = endpoint.trim()
                         model = model.trim()
-
                         onlineSettingsOpen = false
                     },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(54.dp),
-                    enabled = endpoint.isNotBlank() &&
-                        model.isNotBlank()
+                    enabled = endpoint.isNotBlank() && model.isNotBlank()
                 ) {
                     Text("SAVE SETTINGS")
                 }
@@ -753,34 +697,36 @@ fun AstraScreen(speak: (String) -> Unit) {
                 ) {
                     Text("DISABLE ONLINE AI AND CLEAR KEY")
                 }
-
-                Spacer(Modifier.height(12.dp))
             }
-
         } else {
-
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(AstraBackground)
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
+                // FULL-SCREEN 3D AVATAR
+                Astra3DAvatar(
+                    modifier = Modifier.fillMaxSize()
+                )
 
-                // HEADER
-
+                // TOP CONTROLS
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopCenter)
+                        .background(Color(0xCC080E1A))
+                        .padding(
+                            horizontal = 12.dp,
+                            vertical = 8.dp
+                        ),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             "ASTRA",
-                            style = MaterialTheme.typography.headlineLarge,
-                            color = AstraBlue
+                            color = AstraBlue,
+                            style = MaterialTheme.typography.headlineMedium
                         )
-
                         Text(
                             "YOUR PERSONAL AI COMPANION",
                             color = Color.LightGray,
@@ -788,84 +734,70 @@ fun AstraScreen(speak: (String) -> Unit) {
                         )
                     }
 
-                    OutlinedButton(
-                        onClick = {
-                            onlineSettingsOpen = true
-                        }
+                    IconButton(
+                        onClick = { showChat = !showChat }
                     ) {
-
                         Icon(
-                            Icons.Default.Cloud,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                            Icons.Default.Chat,
+                            contentDescription = "Chat",
+                            tint = Color.White
                         )
-
-                        Spacer(Modifier.width(6.dp))
-
-                        Text("Online AI")
                     }
-                }
 
-                Spacer(Modifier.height(6.dp))
-
-                // REAL 3D AVATAR
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(190.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally
+                    IconButton(
+                        onClick = { onlineSettingsOpen = true }
                     ) {
-
-                        Astra3DAvatar(
-                            modifier = Modifier.size(
-                                width = 190.dp,
-                                height = 155.dp
-                            )
-                        )
-
-                        Text(
-                            when (avatarExpression) {
-                                AstraExpression.IDLE -> "ASTRA is here"
-                                AstraExpression.LISTENING -> "Listening to you..."
-                                AstraExpression.THINKING -> "Thinking..."
-                                AstraExpression.SPEAKING -> "Speaking..."
-                                AstraExpression.HAPPY -> "Happy"
-                                AstraExpression.CONCERNED -> "I'm here with you"
-                                AstraExpression.SURPRISED -> "Oh!"
-                            },
-                            color = AstraBlue,
-                            style = MaterialTheme.typography.labelMedium
+                        Icon(
+                            Icons.Default.Settings,
+                            contentDescription = "Settings",
+                            tint = Color.White
                         )
                     }
                 }
 
-                Spacer(Modifier.height(6.dp))
+                // AVATAR STATUS
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(top = 180.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        when {
+                            busy -> "Thinking..."
+                            conversationActive -> "I'm listening to you"
+                            voiceEnabled -> "Say Hey ASTRA"
+                            else -> "I'm here with you"
+                        },
+                        color = AstraBlue,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+
+                    Text(
+                        voiceStatus,
+                        color = Color.LightGray,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
 
                 // MODEL STATUS
-
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    color = AstraSurface
-                ) {
-
-                    Row(
-                        modifier = Modifier.padding(
-                            horizontal = 12.dp,
-                            vertical = 8.dp
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(
+                            start = 12.dp,
+                            end = 12.dp,
+                            bottom = if (showChat) 320.dp else 100.dp
                         ),
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xDD111B2B)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-
-                        Column(
-                            modifier = Modifier.weight(1f)
-                        ) {
-
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 if (onlineEnabled) {
                                     "ONLINE AI ENABLED"
@@ -897,7 +829,6 @@ fun AstraScreen(speak: (String) -> Unit) {
                         }
 
                         if (!onlineEnabled) {
-
                             TextButton(
                                 onClick = {
                                     modelPicker.launch(arrayOf("*/*"))
@@ -916,141 +847,180 @@ fun AstraScreen(speak: (String) -> Unit) {
                     }
                 }
 
-                if (copyingModel || initializing) {
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                Spacer(Modifier.height(8.dp))
-
-                // CHAT MESSAGES
-
-                LazyColumn(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-
-                    itemsIndexed(messages) { index, message ->
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement =
-                                if (message.fromUser) {
-                                    Arrangement.End
-                                } else {
-                                    Arrangement.Start
-                                }
+                // CHAT PANEL
+                if (showChat) {
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .fillMaxHeight(0.48f),
+                        color = Color(0xF20B1422),
+                        shape = RoundedCornerShape(
+                            topStart = 22.dp,
+                            topEnd = 22.dp
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(12.dp)
                         ) {
-
-                            Surface(
-                                color =
-                                    if (message.fromUser) {
-                                        Color(0xFF164A69)
-                                    } else {
-                                        Color(0xFF172438)
-                                    },
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier.widthIn(max = 310.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
+                                Text(
+                                    "CHAT WITH ASTRA",
+                                    color = AstraBlue,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    modifier = Modifier.weight(1f)
+                                )
 
-                                Column(
-                                    modifier = Modifier.padding(10.dp)
+                                TextButton(
+                                    onClick = { showChat = false }
                                 ) {
+                                    Text("Close")
+                                }
+                            }
 
-                                    SelectionContainer {
-                                        Text(
-                                            message.text,
-                                            color = Color.White
-                                        )
-                                    }
-
-                                    Spacer(Modifier.height(4.dp))
-
+                            LazyColumn(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                itemsIndexed(messages) { _, message ->
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.End,
-                                        verticalAlignment = Alignment.CenterVertically
+                                        horizontalArrangement =
+                                            if (message.fromUser) {
+                                                Arrangement.End
+                                            } else {
+                                                Arrangement.Start
+                                            }
                                     ) {
-
-                                        IconButton(
-                                            onClick = {
-                                                copyToClipboard(
-                                                    context,
-                                                    message.text
-                                                )
+                                        Surface(
+                                            color = if (message.fromUser) {
+                                                Color(0xFF164A69)
+                                            } else {
+                                                Color(0xFF172438)
                                             },
-                                            modifier = Modifier.size(34.dp)
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.widthIn(max = 300.dp)
                                         ) {
+                                            Column(
+                                                modifier = Modifier.padding(9.dp)
+                                            ) {
+                                                SelectionContainer {
+                                                    Text(
+                                                        message.text,
+                                                        color = Color.White
+                                                    )
+                                                }
 
-                                            Icon(
-                                                Icons.Default.ContentCopy,
-                                                contentDescription = "Copy message",
-                                                tint = AstraBlue,
-                                                modifier = Modifier.size(17.dp)
-                                            )
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.End
+                                                ) {
+                                                    IconButton(
+                                                        onClick = {
+                                                            copyToClipboard(
+                                                                context,
+                                                                message.text
+                                                            )
+                                                        },
+                                                        modifier = Modifier.size(30.dp)
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Default.ContentCopy,
+                                                            contentDescription = "Copy message",
+                                                            tint = AstraBlue,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
+                                }
+
+                                if (busy) {
+                                    item {
+                                        Text(
+                                            "ASTRA is thinking...",
+                                            color = AstraBlue
+                                        )
+                                    }
+                                }
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = input,
+                                    onValueChange = { input = it },
+                                    modifier = Modifier.weight(1f),
+                                    placeholder = {
+                                        Text("Message ASTRA...")
+                                    },
+                                    maxLines = 2
+                                )
+
+                                IconButton(
+                                    onClick = { sendMessage() },
+                                    enabled = !busy
+                                ) {
+                                    Icon(
+                                        Icons.Default.Send,
+                                        contentDescription = "Send",
+                                        tint = AstraBlue
+                                    )
                                 }
                             }
                         }
                     }
-
-                    if (busy) {
-                        item {
-                            Text(
-                                "ASTRA is thinking...",
-                                color = AstraBlue
-                            )
-                        }
-                    }
                 }
 
-                Spacer(Modifier.height(8.dp))
-
-                // MESSAGE INPUT
-
+                // MICROPHONE AND PRIVACY CONTROL
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .background(Color(0xCC080E1A))
+                        .navigationBarsPadding()
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-
-                    IconButton(
-                        onClick = { startListening() },
-                        modifier = Modifier.background(
-                            Color(0xFF164A69),
-                            CircleShape
+                    Button(
+                        onClick = { toggleVoice() },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (voiceEnabled) {
+                                Color(0xFF164A69)
+                            } else {
+                                Color(0xFF303846)
+                            }
                         )
                     ) {
-
                         Icon(
-                            Icons.Default.Mic,
-                            contentDescription = "Speak",
-                            tint = Color.White
+                            if (voiceEnabled) {
+                                Icons.Default.Mic
+                            } else {
+                                Icons.Default.MicOff
+                            },
+                            contentDescription = null
                         )
-                    }
 
-                    OutlinedTextField(
-                        value = input,
-                        onValueChange = { input = it },
-                        modifier = Modifier.weight(1f),
-                        placeholder = {
-                            Text("Talk to ASTRA...")
-                        },
-                        maxLines = 3
-                    )
+                        Spacer(Modifier.width(8.dp))
 
-                    IconButton(
-                        onClick = { sendMessage() },
-                        enabled = !busy
-                    ) {
-
-                        Icon(
-                            Icons.Default.Send,
-                            contentDescription = "Send",
-                            tint = AstraBlue
+                        Text(
+                            if (voiceEnabled) {
+                                "VOICE ON"
+                            } else {
+                                "VOICE OFF"
+                            }
                         )
                     }
                 }
