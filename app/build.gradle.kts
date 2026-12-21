@@ -18,8 +18,8 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
 
     buildFeatures {
@@ -30,7 +30,7 @@ android {
 kotlin {
     compilerOptions {
         jvmTarget.set(
-            org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+            org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21
         )
     }
 }
@@ -50,6 +50,9 @@ dependencies {
 
     // ASTRA offline AI engine
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.1")
+
+    // ASTRA 3D avatar renderer
+    implementation("io.github.sceneview:sceneview:4.18.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
