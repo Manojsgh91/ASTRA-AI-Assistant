@@ -6,6 +6,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.text.Html
 import android.text.method.LinkMovementMethod
 import android.text.util.Linkify
 import android.widget.TextView
@@ -62,6 +63,29 @@ data class ChatMessage(
     val text: String,
     val fromUser: Boolean
 )
+
+private fun String.toSafeChatHtml(): String {
+    val pattern = Regex("\\[([^\\]]+)]\\((https?://[^\\s)]+)\\)")
+    val output = StringBuilder()
+    var lastIndex = 0
+    fun escapeHtml(value: String): String = value
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;")
+        .replace("'", "&#39;")
+
+    pattern.findAll(this).forEach { match ->
+        output.append(escapeHtml(substring(lastIndex, match.range.first)))
+        val label = escapeHtml(match.groupValues[1])
+        val url = escapeHtml(match.groupValues[2])
+        output.append("<a href=\"").append(url).append("\">")
+            .append(label).append("</a>")
+        lastIndex = match.range.last + 1
+    }
+    output.append(escapeHtml(substring(lastIndex)))
+    return output.toString().replace("\\n", "<br>")
+}
 
 enum class AstraExpression {
     IDLE, LISTENING, THINKING, SPEAKING,
@@ -1021,7 +1045,10 @@ fun AstraScreen(
                                                         }
                                                     },
                                                     update = { textView ->
-                                                        textView.text = message.text
+                                                        textView.text = Html.fromHtml(
+                                                            message.text.toSafeChatHtml(),
+                                                            Html.FROM_HTML_MODE_LEGACY
+                                                        )
                                                         Linkify.addLinks(textView, Linkify.WEB_URLS)
                                                     }
                                                 )
