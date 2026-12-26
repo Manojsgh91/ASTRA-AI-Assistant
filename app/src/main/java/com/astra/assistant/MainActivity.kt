@@ -1340,15 +1340,11 @@ fun AstraScreen(
                                 style = MaterialTheme.typography.labelSmall
                             )
 
-                            LazyColumn(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                val chatListState = rememberLazyListState()
+                            val chatListState = rememberLazyListState()
                             LaunchedEffect(visibleMessages.size, busy) {
-                                if (visibleMessages.isNotEmpty()) chatListState.animateScrollToItem(visibleMessages.lastIndex)
+                                if (visibleMessages.isNotEmpty()) {
+                                    chatListState.animateScrollToItem(visibleMessages.lastIndex)
+                                }
                             }
                             LazyColumn(
                                 state = chatListState,
@@ -1495,6 +1491,16 @@ fun AstraScreen(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (isSpeaking.value || busy) {
+                        OutlinedButton(onClick = {
+                            responseJob?.cancel()
+                            busy = false
+                            stopSpeaking()
+                            avatarExpression = AstraExpression.IDLE
+                            voiceStatus = "Stopped."
+                        }) { Text("STOP") }
+                        Spacer(Modifier.width(10.dp))
+                    }
                     Button(
                         onClick = { toggleVoice() },
                         colors = ButtonDefaults.buttonColors(
