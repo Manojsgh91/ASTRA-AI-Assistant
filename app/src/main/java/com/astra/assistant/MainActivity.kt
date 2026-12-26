@@ -240,7 +240,7 @@ fun AstraScreen(
     val messages = remember {
         mutableStateListOf(
             ChatMessage(
-                "Hello. I am ASTRA, your personal AI companion. Say Hey ASTRA when you are ready.",
+                "Hello. I am ASTRA, your personal AI companion. Speak naturally whenever you are ready.",
                 false
             )
         )
@@ -408,7 +408,7 @@ fun AstraScreen(
             ) == PackageManager.PERMISSION_GRANTED
         ) {
             voiceEnabled = true
-            voiceStatus = "Voice enabled. Say Hey ASTRA."
+            voiceStatus = "Voice enabled. I am listening. Ask me anything."
         } else {
             permissionLauncher.launch(
                 Manifest.permission.RECORD_AUDIO
@@ -524,40 +524,8 @@ fun AstraScreen(
         },
         onPhrase = { phrase ->
             val spoken = phrase.trim()
-            val lower = spoken.lowercase(Locale.UK)
-
-            when {
-                Regex("goodbye\\s+(astra|aster|esther|asra)", RegexOption.IGNORE_CASE).containsMatchIn(spoken) -> {
-                    conversationActive = false
-                    voiceStatus = "Conversation ended. Say Hey ASTRA."
-                    speak("Goodbye. I'll be here when you need me.")
-                }
-
-                Regex("^hey[,\\s]+(astra|aster|esther|asra)\\b", RegexOption.IGNORE_CASE).containsMatchIn(spoken) ||
-                Regex("^hey\\s+(astra|aster|esther|asra)\\b", RegexOption.IGNORE_CASE).containsMatchIn(spoken) -> {
-                    conversationActive = true
-
-                    val question = spoken
-                        .replace(
-                            Regex(
-                                "^hey[,\\s]+(astra|aster|esther|asra)[,\\s]*|^hey\\s+(astra|aster|esther|asra)[,\\s]*",
-                                RegexOption.IGNORE_CASE
-                            ),
-                            ""
-                        )
-                        .trim()
-
-                    if (question.isNotBlank()) {
-                        sendMessage(question)
-                    } else {
-                        voiceStatus = "I'm listening."
-                        speak("Yes, I'm listening.")
-                    }
-                }
-
-                conversationActive -> {
-                    sendMessage(spoken)
-                }
+            if (spoken.isNotBlank()) {
+                sendMessage(spoken)
             }
         }
     )
@@ -791,7 +759,7 @@ fun AstraScreen(
                         when {
                             busy -> "Thinking..."
                             conversationActive -> "I'm listening to you"
-                            voiceEnabled -> "Say Hey ASTRA"
+                            voiceEnabled -> "I am listening to you"
                             else -> "I'm here with you"
                         },
                         color = AstraBlue,
