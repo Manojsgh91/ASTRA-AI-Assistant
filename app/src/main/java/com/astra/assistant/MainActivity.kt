@@ -72,6 +72,9 @@ class MainActivity : ComponentActivity(),
     TextToSpeech.OnInitListener {
 
     private var tts: TextToSpeech? = null
+    private val ttsReady = mutableStateOf(false)
+    private val ttsStatus = mutableStateOf("Preparing voice replies...")
+    @Volatile private var pendingSpeech: String? = null
     private val isSpeaking = mutableStateOf(false)
     private val mouthOpen = mutableStateOf(0f)
     private val mouthWidth = mutableStateOf(1f)
@@ -85,6 +88,7 @@ class MainActivity : ComponentActivity(),
         setContent {
             AstraScreen(
                 speak = { speak(it) },
+                ttsStatus = ttsStatus,
                 isSpeaking = isSpeaking,
                 mouthOpen = mouthOpen,
                 mouthWidth = mouthWidth
@@ -94,7 +98,15 @@ class MainActivity : ComponentActivity(),
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
-            tts?.language = Locale.UK
+            val languageResult = tts?.setLanguage(Locale.UK)
+                ?: TextToSpeech.LANG_NOT_SUPPORTED
+            if (languageResult == TextToSpeech.LANG_MISSING_DATA ||
+                languageResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                ttsStatus.value = "The UK English voice is unavailable. Install a text-to-speech voice in Android settings."
+                return
+            }
+            ttsReady.value = true
+            ttsStatus.value = "Voice replies are ready."
             tts?.setOnUtteranceProgressListener(
                 object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {
@@ -155,19 +167,40 @@ class MainActivity : ComponentActivity(),
                     }
                 }
             )
+            pendingSpeech?.let { queued ->
+                pendingSpeech = null
+                speak(queued)
+            }
+        } else {
+            ttsReady.value = false
+            ttsStatus.value = "Android could not initialise speech output."
         }
     }
 
     private fun speak(text: String) {
+        if (text.isBlank()) return
+        if (!ttsReady.value) {
+            pendingSpeech = text
+            ttsStatus.value = "Preparing voice replies..."
+            return
+        }
         currentSpeechText = text
         mouthOpen.value = 0.25f
         mouthWidth.value = 1f
-        tts?.speak(
+        val result = tts?.speak(
             text,
             TextToSpeech.QUEUE_FLUSH,
             null,
             "astra_reply"
-        )
+        ) ?: TextToSpeech.ERROR
+        if (result == TextToSpeech.ERROR) {
+            isSpeaking.value = false
+            mouthOpen.value = 0f
+            mouthWidth.value = 1f
+            ttsStatus.value = "Android could not start the spoken reply."
+        } else {
+            ttsStatus.value = "ASTRA is speaking."
+        }
     }
 
     override fun onDestroy() {
@@ -221,6 +254,7 @@ private fun copyToClipboard(
 @Composable
 fun AstraScreen(
     speak: (String) -> Unit,
+    ttsStatus: State<String>,
     isSpeaking: State<Boolean>,
     mouthOpen: State<Float>,
     mouthWidth: State<Float>
@@ -422,13 +456,10 @@ fun AstraScreen(
         if (question.isEmpty() || busy) return
 
         if (onlineEnabled && (gatewayUrl.isBlank() || appToken.isBlank())) {
-            messages.add(
-                ChatMessage(
-                    "Please configure the ASTRA gateway URL and Android app token in settings first.",
-                    false
-                )
-            )
+            val problem = "Please configure the ASTRA gateway URL and Android app token in settings first."
+            messages.add(ChatMessage(problem, false))
             showChat = true
+            if (voiceEnabled) speak(problem)
             return
         }
 
@@ -489,12 +520,9 @@ fun AstraScreen(
             } catch (error: Exception) {
                 avatarExpression = AstraExpression.CONCERNED
 
-                messages.add(
-                    ChatMessage(
-                        "ASTRA encountered a problem: ${error.message}",
-                        false
-                    )
-                )
+                val problem = "ASTRA encountered a problem: ${error.message ?: "Unknown error"}"
+                messages.add(ChatMessage(problem, false))
+                if (voiceEnabled) speak(problem)
 
                 delay(1800)
                 avatarExpression = AstraExpression.IDLE
