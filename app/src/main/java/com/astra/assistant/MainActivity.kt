@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -71,6 +72,7 @@ class MainActivity : ComponentActivity(),
     TextToSpeech.OnInitListener {
 
     private var tts: TextToSpeech? = null
+    private val isSpeaking = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -79,7 +81,8 @@ class MainActivity : ComponentActivity(),
 
         setContent {
             AstraScreen(
-                speak = { speak(it) }
+                speak = { speak(it) },
+                isSpeaking = isSpeaking
             )
         }
     }
@@ -87,6 +90,20 @@ class MainActivity : ComponentActivity(),
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
             tts?.language = Locale.UK
+            tts?.setOnUtteranceProgressListener(
+                object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {
+                        runOnUiThread { isSpeaking.value = true }
+                    }
+                    override fun onDone(utteranceId: String?) {
+                        runOnUiThread { isSpeaking.value = false }
+                    }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {
+                        runOnUiThread { isSpeaking.value = false }
+                    }
+                }
+            )
         }
     }
 
@@ -100,6 +117,7 @@ class MainActivity : ComponentActivity(),
     }
 
     override fun onDestroy() {
+        isSpeaking.value = false
         tts?.stop()
         tts?.shutdown()
         super.onDestroy()
@@ -145,7 +163,7 @@ private fun copyToClipboard(
 }
 
 @Composable
-fun AstraScreen(speak: (String) -> Unit) {
+fun AstraScreen(speak: (String) -> Unit, isSpeaking: State<Boolean>) {
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -191,6 +209,7 @@ fun AstraScreen(speak: (String) -> Unit) {
     var localReady by remember { mutableStateOf(false) }
     var initializing by remember { mutableStateOf(false) }
     var copyingModel by remember { mutableStateOf(false) }
+    var avatarRefreshKey by remember { mutableStateOf(0) }
 
     var avatarExpression by remember {
         mutableStateOf(AstraExpression.IDLE)
@@ -308,6 +327,30 @@ fun AstraScreen(speak: (String) -> Unit) {
                 voiceStatus = "Microphone permission was denied."
             }
         }
+
+    val avatarPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        val inputStream = context.contentResolver.openInputStream(uri)
+                            ?: throw Exception("Could not open the selected image.")
+                        inputStream.use { input ->
+                            File(context.filesDir, "astra_avatar.png").outputStream().use { output ->
+                                input.copyTo(output)
+                            }
+                        }
+                    }
+                    avatarRefreshKey++
+                    voiceStatus = "Your original ASTRA portrait is loaded."
+                } catch (error: Exception) {
+                    voiceStatus = "Could not load ASTRA portrait: " + error.message
+                }
+            }
+        }
+    }
 
     fun toggleVoice() {
         if (voiceEnabled) {
@@ -629,8 +672,10 @@ fun AstraScreen(speak: (String) -> Unit) {
                     .fillMaxSize()
                     .background(AstraBackground)
             ) {
-                // FULL-SCREEN 3D AVATAR
-                Astra3DAvatar(
+                // ORIGINAL ASTRA PHOTO — no replacement character
+                AstraPhotoAvatar(
+                    speaking = isSpeaking.value,
+                    refreshKey = avatarRefreshKey,
                     modifier = Modifier.fillMaxSize()
                 )
 
@@ -655,6 +700,16 @@ fun AstraScreen(speak: (String) -> Unit) {
                         Text(
                             "YOUR PERSONAL AI COMPANION",
                             color = Color.LightGray,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+
+                    TextButton(
+                        onClick = { avatarPicker.launch("image/*") }
+                    ) {
+                        Text(
+                            "SET PHOTO",
+                            color = AstraBlue,
                             style = MaterialTheme.typography.labelSmall
                         )
                     }
