@@ -407,6 +407,7 @@ fun AstraScreen(
     }
 
     var input by remember { mutableStateOf("") }
+    var selectedAssistant by remember { mutableStateOf("ASTRA") }
 
     var gatewayUrl by remember { mutableStateOf(preferences.getString("gateway_url", "") ?: "") }
     var appToken by remember { mutableStateOf(preferences.getString("app_token", "") ?: "") }
@@ -696,7 +697,12 @@ fun AstraScreen(
                 val answer = if (onlineEnabled) {
                     withContext(Dispatchers.IO) {
                         val history = JSONArray()
-                        history.put(JSONObject().put("role", "system").put("content", "You are ASTRA, a warm, helpful and intelligent personal AI companion. Your identity is ASTRA. Do not introduce yourself as Gemma or Google, or volunteer the underlying model name. If directly asked which model powers you, answer truthfully that ASTRA currently uses a Gemma model developed by Google; ASTRA is the assistant and application. Be supportive, respectful and honest."))
+                        val personaPrompt = if (selectedAssistant == "MANOJ") {
+                            "You are MANOJ, the user's confident, creative and thoughtful AI companion. You focus on natural conversation, brainstorming, decision support, innovation, projects and supervising the YouTube AI Creator through the ASTRA platform. You are an equal partner to ASTRA, not its subordinate. You may respectfully challenge ASTRA and explain disagreements with reasons. Keep debate playful when appropriate, but never insulting or aggressive. The user is the final decision-maker. Do not claim features or access that are not available. Do not introduce yourself as Gemma or Google. If directly asked which model powers you, answer truthfully that the app currently uses a Gemma model developed by Google; MANOJ is the assistant persona."
+                        } else {
+                            "You are ASTRA, the user's warm, practical and thoughtful personal assistant. You focus on schedule, reminders, personal organisation and carefully permissioned phone assistance. You are an equal partner to MANOJ and may respectfully challenge his ideas when needed. The user is the final decision-maker. Do not claim phone access or actions that are not implemented. Do not introduce yourself as Gemma or Google. If directly asked which model powers you, answer truthfully that the app currently uses a Gemma model developed by Google; ASTRA is the assistant persona."
+                        }
+                        history.put(JSONObject().put("role", "system").put("content", personaPrompt))
                         historyMessages.forEach { message ->
                             history.put(JSONObject().put("role", if (message.fromUser) "user" else "assistant").put("content", message.text))
                         }
@@ -713,7 +719,13 @@ fun AstraScreen(
                             JSONObject(result).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
                         }
                     }                } else if (localReady) {
-                    LocalGemmaEngine.generate(question)
+                    LocalGemmaEngine.generate(
+                        (if (selectedAssistant == "MANOJ") {
+                            "You are MANOJ, a confident, creative and thoughtful AI companion. Focus on conversation, brainstorming, projects and YouTube AI Creator strategy. You are an equal partner to ASTRA, can respectfully disagree, and must leave final decisions to the user. Do not claim unavailable capabilities. "
+                        } else {
+                            "You are ASTRA, a warm, practical personal assistant focused on organisation, reminders and permission-based help. You are an equal partner to MANOJ and may respectfully challenge ideas. Do not claim unavailable capabilities. "
+                        }) + question
+                    )
                 } else {
                     throw Exception(
                         if (initializing) {
@@ -1025,15 +1037,43 @@ fun AstraScreen(
                     .fillMaxSize()
                     .background(AstraBackground)
             ) {
-                // ORIGINAL ASTRA PHOTO — no replacement character
-                AstraPhotoAvatar(
-                    speaking = isSpeaking.value,
-                    mouthOpen = mouthOpen.value,
-                    mouthWidth = mouthWidth.value,
-                    refreshKey = avatarRefreshKey,
-                    expression = avatarExpression,
-                    modifier = Modifier.fillMaxSize()
-                )
+                // Two assistant identities share the same screen.
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.58f)
+                        .padding(top = 76.dp, start = 8.dp, end = 8.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("ASTRA", color = AstraBlue, style = MaterialTheme.typography.titleLarge)
+                        AstraPhotoAvatar(
+                            speaking = isSpeaking.value && selectedAssistant == "ASTRA",
+                            mouthOpen = mouthOpen.value,
+                            mouthWidth = mouthWidth.value,
+                            refreshKey = avatarRefreshKey,
+                            expression = avatarExpression,
+                            modifier = Modifier.weight(1f).fillMaxWidth()
+                        )
+                        Text("PERSONAL ASSISTANT", color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
+                        Text(voiceStatus, color = Color.LightGray, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("MANOJ", color = Color(0xFFB7A5FF), style = MaterialTheme.typography.titleLarge)
+                        ManojAvatarPlaceholder(
+                            modifier = Modifier.weight(1f).fillMaxWidth()
+                        )
+                        Text("CREATIVE PARTNER", color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
+                        Text("Video avatar coming soon", color = Color.Gray, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    }
+                }
 
                 // TOP CONTROLS
                 Row(
@@ -1081,37 +1121,7 @@ fun AstraScreen(
                     }
                 }
 
-                // AVATAR STATUS
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(top = 180.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        when {
-                            busy -> "Thinking..."
-                            conversationActive -> "I'm listening to you"
-                            voiceEnabled -> "I am listening to you"
-                            else -> "I'm here with you"
-                        },
-                        color = AstraBlue,
-                        style = MaterialTheme.typography.titleMedium
-                    )
-
-                    Text(
-                        voiceStatus,
-                        color = Color.LightGray,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    if (voiceEnabled) {
-                        Text(
-                            ttsStatus.value,
-                            color = Color.LightGray,
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
-                }
+                // Voice status is displayed beneath ASTRA's avatar.
 
                 // MODEL STATUS
                 Surface(
@@ -1204,7 +1214,7 @@ fun AstraScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        conversations.firstOrNull { it.id == activeConversationId }?.title ?: "CHAT WITH ASTRA",
+                                        "CHAT WITH $selectedAssistant",
                                         color = AstraBlue,
                                         style = MaterialTheme.typography.titleMedium,
                                         maxLines = 1
@@ -1253,6 +1263,11 @@ fun AstraScreen(
                                 ) {
                                     Text("Close")
                                 }
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(selected = selectedAssistant == "ASTRA", onClick = { selectedAssistant = "ASTRA" }, label = { Text("ASTRA") })
+                                FilterChip(selected = selectedAssistant == "MANOJ", onClick = { selectedAssistant = "MANOJ" }, label = { Text("MANOJ") })
                             }
 
                             OutlinedTextField(
@@ -1390,7 +1405,7 @@ fun AstraScreen(
                                     onValueChange = { input = it },
                                     modifier = Modifier.weight(1f),
                                     placeholder = {
-                                        Text("Message ASTRA...")
+                                        Text("Message $selectedAssistant...")
                                     },
                                     maxLines = 2
                                 )
