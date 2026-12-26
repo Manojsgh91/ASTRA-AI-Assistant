@@ -322,29 +322,7 @@ fun AstraScreen(speak: (String) -> Unit, isSpeaking: State<Boolean>) {
             }
         }
 
-    val avatarPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            scope.launch {
-                try {
-                    withContext(Dispatchers.IO) {
-                        val inputStream = context.contentResolver.openInputStream(uri)
-                            ?: throw Exception("Could not open the selected image.")
-                        inputStream.use { input ->
-                            File(context.filesDir, "astra_avatar.png").outputStream().use { output ->
-                                input.copyTo(output)
-                            }
-                        }
-                    }
-                    avatarRefreshKey++
-                    voiceStatus = "Your original ASTRA portrait is loaded."
-                } catch (error: Exception) {
-                    voiceStatus = "Could not load ASTRA portrait: " + error.message
-                }
-            }
-        }
-    }
+
 
     fun toggleVoice() {
         if (voiceEnabled) {
@@ -684,16 +662,6 @@ fun AstraScreen(speak: (String) -> Unit, isSpeaking: State<Boolean>) {
                         Text(
                             "YOUR PERSONAL AI COMPANION",
                             color = Color.LightGray,
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
-
-                    TextButton(
-                        onClick = { avatarPicker.launch("image/*") }
-                    ) {
-                        Text(
-                            "SET PHOTO",
-                            color = AstraBlue,
                             style = MaterialTheme.typography.labelSmall
                         )
                     }
