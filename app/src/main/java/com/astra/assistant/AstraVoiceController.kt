@@ -109,7 +109,7 @@ fun AstraVoiceController(
         val listener = object : RecognitionListener {
 
             override fun onReadyForSpeech(params: android.os.Bundle?) {
-                onStatus("Listening for Hey ASTRA...")
+                onStatus("Listening. Ask me anything.")
             }
 
             override fun onBeginningOfSpeech() {
@@ -121,7 +121,7 @@ fun AstraVoiceController(
             override fun onBufferReceived(buffer: ByteArray?) {}
 
             override fun onEndOfSpeech() {
-                onStatus("Processing speech...")
+                onStatus("Processing what you said...")
             }
 
             override fun onError(error: Int) {
@@ -142,7 +142,7 @@ fun AstraVoiceController(
 
                     SpeechRecognizer.ERROR_NO_MATCH,
                     SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
-                        onStatus("I didn't catch that. Say Hey ASTRA to start.")
+                        onStatus("I didn't catch that. Please speak again.")
                         restartListening(500L)
                     }
 
