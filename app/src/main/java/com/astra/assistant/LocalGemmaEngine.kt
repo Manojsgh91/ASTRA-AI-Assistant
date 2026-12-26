@@ -88,7 +88,10 @@ object LocalGemmaEngine {
         }
     }
 
-    suspend fun generate(prompt: String): String =
+    suspend fun generate(
+        prompt: String,
+        personaPrompt: String = "You are ASTRA, a warm and helpful personal AI assistant."
+    ): String =
         mutex.withLock {
 
             withContext(Dispatchers.IO) {
@@ -98,11 +101,10 @@ object LocalGemmaEngine {
                         "Gemma is not initialised. Install the model first."
                     )
 
-                val astraIdentityPrompt = "You are ASTRA, the user's personal AI assistant. Your name and product identity are ASTRA. Do not introduce yourself as Gemma, Google, or any underlying model, and do not volunteer model/provider names. If explicitly asked which model powers you, answer truthfully that ASTRA currently uses a Gemma model developed by Google; ASTRA is the assistant and application. Be warm, useful, concise, supportive and truthful."
                 val answer = StringBuilder()
 
                 activeConversation
-                    .sendMessageAsync("$astraIdentityPrompt\n\nUser: $prompt")
+                    .sendMessageAsync("$personaPrompt\n\nUser: $prompt")
                     .collect { message ->
                         answer.append(message.toString())
                     }
