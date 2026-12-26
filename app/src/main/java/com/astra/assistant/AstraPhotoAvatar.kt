@@ -133,22 +133,27 @@ fun AstraPhotoAvatar(
                 }
 
                 listOf(0.399f, 0.505f).forEach { x ->
-                    if (blinkAmount > 0.55f) {
-                        drawLine(
-                            color = Color(0xFF30252B),
-                            start = Offset(left + imageWidth * x - eyeWidth / 2f, eyeY),
-                            end = Offset(left + imageWidth * x + eyeWidth / 2f, eyeY),
-                            strokeWidth = (imageWidth * 0.0025f).coerceAtLeast(1.5f)
-                        )
-                    } else {
+                    val pupilX = left + imageWidth * x +
+                        gaze * imageWidth * 0.0020f * gazeScale
+                    val visiblePupilHeight = pupilHeight * (1f - blinkAmount)
+                    if (visiblePupilHeight > 0.25f) {
                         drawOval(
                             color = Color(0xFF30252B),
                             topLeft = Offset(
-                                left + imageWidth * x - pupilWidth / 2f +
-                                    gaze * imageWidth * 0.0020f * gazeScale,
-                                eyeY - pupilHeight / 2f
+                                pupilX - pupilWidth / 2f,
+                                eyeY - visiblePupilHeight / 2f
                             ),
-                            size = Size(pupilWidth, pupilHeight)
+                            size = Size(pupilWidth, visiblePupilHeight)
+                        )
+                    }
+                    // Blend the eyelid over the pupil while closing/opening,
+                    // avoiding a sudden switch between an open eye and a line.
+                    if (blinkAmount > 0.02f) {
+                        drawLine(
+                            color = Color(0xFF30252B).copy(alpha = blinkAmount),
+                            start = Offset(left + imageWidth * x - eyeWidth / 2f, eyeY),
+                            end = Offset(left + imageWidth * x + eyeWidth / 2f, eyeY),
+                            strokeWidth = (imageWidth * 0.0025f).coerceAtLeast(1.5f)
                         )
                     }
                 }
