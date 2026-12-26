@@ -257,6 +257,19 @@ fun AstraScreen(
         mutableStateOf(AstraExpression.IDLE)
     }
 
+    // Keep the avatar in its speaking expression only while Android TTS is
+    // actually playing. A short grace period prevents flicker between chunks.
+    LaunchedEffect(isSpeaking.value, avatarExpression) {
+        if (isSpeaking.value) {
+            avatarExpression = AstraExpression.SPEAKING
+        } else if (avatarExpression == AstraExpression.SPEAKING) {
+            delay(350L)
+            if (!isSpeaking.value && avatarExpression == AstraExpression.SPEAKING) {
+                avatarExpression = AstraExpression.IDLE
+            }
+        }
+    }
+
     var backendName by remember {
         mutableStateOf("Not initialised")
     }
@@ -474,7 +487,22 @@ fun AstraScreen(
 
     AstraVoiceController(
         enabled = voiceEnabled && !busy && !onlineSettingsOpen,
-        onStatus = { voiceStatus = it },
+        onStatus = { status ->
+            voiceStatus = status
+            val lowerStatus = status.lowercase(Locale.UK)
+            if (!busy && !isSpeaking.value) {
+                avatarExpression = when {
+                    lowerStatus.contains("listening") ||
+                        lowerStatus.contains("hearing you") -> AstraExpression.LISTENING
+                    lowerStatus.contains("processing") ||
+                        lowerStatus.contains("starting") -> AstraExpression.THINKING
+                    lowerStatus.contains("off") ||
+                        lowerStatus.contains("unavailable") ||
+                        lowerStatus.contains("permission") -> AstraExpression.IDLE
+                    else -> avatarExpression
+                }
+            }
+        },
         onPhrase = { phrase ->
             val spoken = phrase.trim()
             val lower = spoken.lowercase(Locale.UK)
