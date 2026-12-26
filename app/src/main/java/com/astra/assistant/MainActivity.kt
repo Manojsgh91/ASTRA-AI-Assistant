@@ -1068,10 +1068,11 @@ fun AstraScreen(
                     ) {
                         Text("MANOJ", color = Color(0xFFB7A5FF), style = MaterialTheme.typography.titleLarge)
                         ManojAvatarPlaceholder(
+                            speaking = isSpeaking.value && selectedAssistant == "MANOJ",
                             modifier = Modifier.weight(1f).fillMaxWidth()
                         )
                         Text("CREATIVE PARTNER", color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
-                        Text("Video avatar coming soon", color = Color.Gray, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        Text(if (isSpeaking.value && selectedAssistant == "MANOJ") "Speaking..." else "Ready", color = Color.Gray, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                     }
                 }
 
