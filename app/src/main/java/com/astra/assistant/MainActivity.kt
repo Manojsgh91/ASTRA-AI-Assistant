@@ -294,7 +294,7 @@ fun AstraScreen(
     }
 
     var modelStatus by remember {
-        mutableStateOf("Checking for installed Gemma model...")
+        mutableStateOf("Checking ASTRA's local AI model...")
     }
 
     val installedModel = remember {
@@ -307,7 +307,7 @@ fun AstraScreen(
     suspend fun initialiseGemma(file: File) {
         initializing = true
         localReady = false
-        modelStatus = "Initialising Gemma. Please wait..."
+        modelStatus = "Initialising ASTRA's local AI. Please wait..."
 
         try {
             val backend = LocalGemmaEngine.initialize(
@@ -316,11 +316,11 @@ fun AstraScreen(
             )
             backendName = backend
             localReady = true
-            modelStatus = "Gemma is ready."
+            modelStatus = "ASTRA is ready."
         } catch (error: Exception) {
             localReady = false
             modelStatus =
-                "Gemma initialisation failed: ${error.message}"
+                "ASTRA initialisation failed: ${error.message}"
         } finally {
             initializing = false
         }
@@ -334,7 +334,7 @@ fun AstraScreen(
             initialiseGemma(installedModel)
         } else {
             modelStatus =
-                "No installed Gemma model found. Select your model."
+                "No local AI model found. Select your model file."
         }
     }
 
@@ -351,7 +351,7 @@ fun AstraScreen(
                 modelStatus = "Please select a .litertlm model file."
             } else {
                 copyingModel = true
-                modelStatus = "Copying Gemma model..."
+                modelStatus = "Installing ASTRA local AI..."
 
                 scope.launch {
                     try {
@@ -445,7 +445,7 @@ fun AstraScreen(
                 val answer = if (onlineEnabled) {
                     withContext(Dispatchers.IO) {
                         val history = JSONArray()
-                        history.put(JSONObject().put("role", "system").put("content", "You are ASTRA, a warm, helpful and intelligent personal AI companion. Be supportive, respectful and honest."))
+                        history.put(JSONObject().put("role", "system").put("content", "You are ASTRA, a warm, helpful and intelligent personal AI companion. Your identity is ASTRA. Do not introduce yourself as Gemma or Google, or volunteer the underlying model name. If directly asked which model powers you, answer truthfully that ASTRA currently uses a Gemma model developed by Google; ASTRA is the assistant and application. Be supportive, respectful and honest."))
                         historyMessages.forEach { message ->
                             history.put(JSONObject().put("role", if (message.fromUser) "user" else "assistant").put("content", message.text))
                         }
@@ -466,9 +466,9 @@ fun AstraScreen(
                 } else {
                     throw Exception(
                         if (initializing) {
-                            "Gemma is still loading. Please wait."
+                            "ASTRA is still getting ready. Please wait."
                         } else {
-                            "Local Gemma is not ready. Select your model or enable Online AI."
+                            "ASTRA local AI is not ready. Select your model or enable Online AI."
                         }
                     )
                 }
