@@ -527,21 +527,20 @@ fun AstraScreen(
             val lower = spoken.lowercase(Locale.UK)
 
             when {
-                lower.contains("goodbye astra") ||
-                lower.contains("goodbye aster") -> {
+                Regex("goodbye\\s+(astra|aster|esther|asra)", RegexOption.IGNORE_CASE).containsMatchIn(spoken) -> {
                     conversationActive = false
                     voiceStatus = "Conversation ended. Say Hey ASTRA."
                     speak("Goodbye. I'll be here when you need me.")
                 }
 
-                lower.startsWith("hey astra") ||
-                lower.startsWith("hey aster") -> {
+                Regex("^hey[,\\s]+(astra|aster|esther|asra)\\b", RegexOption.IGNORE_CASE).containsMatchIn(spoken) ||
+                Regex("^hey\\s+(astra|aster|esther|asra)\\b", RegexOption.IGNORE_CASE).containsMatchIn(spoken) -> {
                     conversationActive = true
 
                     val question = spoken
                         .replace(
                             Regex(
-                                "^(hey\\s+astra|hey\\s+aster)[,\\s]*",
+                                "^hey[,\\s]+(astra|aster|esther|asra)[,\\s]*|^hey\\s+(astra|aster|esther|asra)[,\\s]*",
                                 RegexOption.IGNORE_CASE
                             ),
                             ""
