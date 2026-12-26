@@ -16,8 +16,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.viewinterop.AndroidView
 
 /**
- * Shows MANOJ's uploaded HeyGen clip while he is speaking.
- * The clip is muted; Android TTS provides the voice.
+ * Continuously displays MANOJ's original uploaded video. It is muted;
+ * Android TTS provides the voice.
  */
 @Composable
 fun ManojAvatarPlaceholder(
