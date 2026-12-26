@@ -24,6 +24,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -47,6 +48,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -62,7 +65,8 @@ import java.util.Locale
 data class ChatMessage(
     val text: String,
     val fromUser: Boolean,
-    val pinned: Boolean = false
+    val pinned: Boolean = false,
+    val speaker: String? = null
 )
 
 data class ChatConversation(
@@ -123,6 +127,7 @@ class MainActivity : ComponentActivity(),
         setContent {
             AstraScreen(
                 speak = { speak(it) },
+                stopSpeaking = { stopSpeech() },
                 ttsStatus = ttsStatus,
                 isSpeaking = isSpeaking,
                 mouthOpen = mouthOpen,
@@ -215,6 +220,15 @@ class MainActivity : ComponentActivity(),
         }
     }
 
+    private fun stopSpeech() {
+        pendingSpeech = null
+        tts?.stop()
+        isSpeaking.value = false
+        mouthOpen.value = 0f
+        mouthWidth.value = 1f
+        ttsStatus.value = "Speech stopped."
+    }
+
     private fun speak(text: String) {
         if (text.isBlank()) return
         if (!ttsReady.value) {
@@ -294,6 +308,7 @@ private fun copyToClipboard(
 @Composable
 fun AstraScreen(
     speak: (String) -> Unit,
+    stopSpeaking: () -> Unit,
     ttsStatus: State<String>,
     isSpeaking: State<Boolean>,
     mouthOpen: State<Float>,
@@ -326,7 +341,8 @@ fun AstraScreen(
                             storedMessages.add(ChatMessage(
                                 entry.optString("text"),
                                 entry.optBoolean("fromUser"),
-                                entry.optBoolean("pinned", false)
+                                entry.optBoolean("pinned", false),
+                                entry.optString("speaker").takeIf { it.isNotBlank() }
                             ))
                         }
                         add(ChatConversation(
@@ -349,7 +365,8 @@ fun AstraScreen(
                             legacy.add(ChatMessage(
                                 entry.optString("text"),
                                 entry.optBoolean("fromUser"),
-                                entry.optBoolean("pinned", false)
+                                entry.optBoolean("pinned", false),
+                                entry.optString("speaker").takeIf { it.isNotBlank() }
                             ))
                         }
                     } catch (_: Exception) { legacy.clear() }
@@ -390,7 +407,8 @@ fun AstraScreen(
                 entries.put(JSONObject()
                     .put("text", message.text)
                     .put("fromUser", message.fromUser)
-                    .put("pinned", message.pinned))
+                    .put("pinned", message.pinned)
+                    .put("speaker", message.speaker ?: ""))
             }
             stored.put(JSONObject()
                 .put("id", conversation.id)
@@ -402,6 +420,7 @@ fun AstraScreen(
             .putString("chat_history", JSONArray(messages.map { message ->
                 JSONObject().put("text", message.text)
                     .put("fromUser", message.fromUser).put("pinned", message.pinned)
+                    .put("speaker", message.speaker ?: "")
             }.takeLast(300).toList()).toString())
             .apply()
     }
@@ -505,6 +524,7 @@ fun AstraScreen(
     var conversationActive by remember { mutableStateOf(false) }
 
     var busy by remember { mutableStateOf(false) }
+    var responseJob by remember { mutableStateOf<Job?>(null) }
     var localReady by remember { mutableStateOf(false) }
     var initializing by remember { mutableStateOf(false) }
     var copyingModel by remember { mutableStateOf(false) }
@@ -625,7 +645,7 @@ fun AstraScreen(
     ) { uri ->
         if (uri != null) {
             val transcript = messages.map { message ->
-                val speaker = if (message.fromUser) "You" else "ASTRA"
+                val speaker = if (message.fromUser) "You" else (message.speaker ?: "ASTRA")
                 "$speaker:\n${message.text}"
             }.joinToString("\n\n")
             try {
@@ -677,6 +697,8 @@ fun AstraScreen(
         val question = (questionText ?: input).trim()
 
         if (question.isEmpty() || busy) return
+        val respondingAssistant = selectedAssistant
+        showChat = true
 
         if (onlineEnabled && (gatewayUrl.isBlank() || appToken.isBlank())) {
             val problem = "Please configure the ASTRA gateway URL and Android app token in settings first."
@@ -692,12 +714,12 @@ fun AstraScreen(
 
         val historyMessages = messages.toList().takeLast(20)
 
-        scope.launch {
+        responseJob = scope.launch {
             try {
                 val answer = if (onlineEnabled) {
                     withContext(Dispatchers.IO) {
                         val history = JSONArray()
-                        val personaPrompt = if (selectedAssistant == "MANOJ") {
+                        val personaPrompt = if (respondingAssistant == "MANOJ") {
                             "You are MANOJ, the user's confident, creative and thoughtful AI companion. You focus on natural conversation, brainstorming, decision support, innovation, projects and supervising the YouTube AI Creator through the ASTRA platform. You are an equal partner to ASTRA, not its subordinate. You may respectfully challenge ASTRA and explain disagreements with reasons. Keep debate playful when appropriate, but never insulting or aggressive. The user is the final decision-maker. Do not claim features or access that are not available. Do not introduce yourself as Gemma or Google. If directly asked which model powers you, answer truthfully that the app currently uses a Gemma model developed by Google; MANOJ is the assistant persona."
                         } else {
                             "You are ASTRA, the user's warm, practical and thoughtful personal assistant. You focus on schedule, reminders, personal organisation and carefully permissioned phone assistance. You are an equal partner to MANOJ and may respectfully challenge his ideas when needed. The user is the final decision-maker. Do not claim phone access or actions that are not implemented. Do not introduce yourself as Gemma or Google. If directly asked which model powers you, answer truthfully that the app currently uses a Gemma model developed by Google; ASTRA is the assistant persona."
@@ -720,7 +742,7 @@ fun AstraScreen(
                         }
                     }                } else if (localReady) {
                     LocalGemmaEngine.generate(
-                        (if (selectedAssistant == "MANOJ") {
+                        (if (respondingAssistant == "MANOJ") {
                             "You are MANOJ, a confident, creative and thoughtful AI companion. Focus on conversation, brainstorming, projects and YouTube AI Creator strategy. You are an equal partner to ASTRA, can respectfully disagree, and must leave final decisions to the user. Do not claim unavailable capabilities. "
                         } else {
                             "You are ASTRA, a warm, practical personal assistant focused on organisation, reminders and permission-based help. You are an equal partner to MANOJ and may respectfully challenge ideas. Do not claim unavailable capabilities. "
@@ -740,19 +762,24 @@ fun AstraScreen(
                     throw Exception("The AI returned an empty response.")
                 }
 
-                messages.add(ChatMessage(answer, false))
+                messages.add(ChatMessage(answer, false, speaker = respondingAssistant))
+                showChat = true
                 if (voiceEnabled) {
-                    // Speak the actual assistant response; chat history is saved separately.
+                    // Only the assistant addressed for this turn speaks.
+                    selectedAssistant = respondingAssistant
                     avatarExpression = AstraExpression.SPEAKING
                     speak(answer)
                 } else {
                     avatarExpression = AstraExpression.IDLE
                 }
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: Exception) {
                 avatarExpression = AstraExpression.CONCERNED
 
-                val problem = "ASTRA encountered a problem: ${error.message ?: "Unknown error"}"
-                messages.add(ChatMessage(problem, false))
+                val problem = "$respondingAssistant encountered a problem: ${error.message ?: "Unknown error"}"
+                messages.add(ChatMessage(problem, false, speaker = respondingAssistant))
+                showChat = true
                 if (voiceEnabled) speak(problem)
 
                 delay(1800)
@@ -784,8 +811,27 @@ fun AstraScreen(
         },
         onPhrase = { phrase ->
             val spoken = phrase.trim()
-            if (spoken.isNotBlank()) {
-                sendMessage(spoken)
+            val normalised = spoken.lowercase(Locale.UK).trimEnd('.', '!', '?', ',')
+            if (normalised in setOf("stop", "stop talking", "stop speaking", "be quiet", "silence")) {
+                responseJob?.cancel()
+                busy = false
+                stopSpeaking()
+                avatarExpression = AstraExpression.IDLE
+                voiceStatus = "Stopped."
+            } else if (spoken.isNotBlank()) {
+                val astraCall = Regex("^\\s*astra\\b[,:]?\\s*", RegexOption.IGNORE_CASE)
+                val manojCall = Regex("^\\s*manoj\\b[,:]?\\s*", RegexOption.IGNORE_CASE)
+                val target = when {
+                    astraCall.containsMatchIn(spoken) -> "ASTRA"
+                    manojCall.containsMatchIn(spoken) -> "MANOJ"
+                    else -> selectedAssistant
+                }
+                selectedAssistant = target
+                val request = when (target) {
+                    "ASTRA" -> spoken.replaceFirst(astraCall, "").ifBlank { "Hello, ASTRA." }
+                    else -> spoken.replaceFirst(manojCall, "").ifBlank { "Hello, MANOJ." }
+                }
+                sendMessage(request)
             }
         }
     )
@@ -1052,7 +1098,7 @@ fun AstraScreen(
                     ) {
                         Text("ASTRA", color = AstraBlue, style = MaterialTheme.typography.titleLarge)
                         AstraPhotoAvatar(
-                            speaking = isSpeaking.value && selectedAssistant == "ASTRA",
+                            speaking = true,
                             mouthOpen = mouthOpen.value,
                             mouthWidth = mouthWidth.value,
                             refreshKey = avatarRefreshKey,
@@ -1068,11 +1114,11 @@ fun AstraScreen(
                     ) {
                         Text("MANOJ", color = Color(0xFFB7A5FF), style = MaterialTheme.typography.titleLarge)
                         ManojAvatarPlaceholder(
-                            speaking = isSpeaking.value && selectedAssistant == "MANOJ",
+                            speaking = true,
                             modifier = Modifier.weight(1f).fillMaxWidth()
                         )
                         Text("CREATIVE PARTNER", color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
-                        Text(if (isSpeaking.value && selectedAssistant == "MANOJ") "Speaking..." else "Ready", color = Color.Gray, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        Text(if (isSpeaking.value) "Speaking..." else "Ready", color = Color.Gray, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                     }
                 }
 
@@ -1300,6 +1346,15 @@ fun AstraScreen(
                                     .fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                val chatListState = rememberLazyListState()
+                            LaunchedEffect(visibleMessages.size, busy) {
+                                if (visibleMessages.isNotEmpty()) chatListState.animateScrollToItem(visibleMessages.lastIndex)
+                            }
+                            LazyColumn(
+                                state = chatListState,
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 itemsIndexed(visibleMessages) { _, message ->
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -1322,6 +1377,9 @@ fun AstraScreen(
                                             Column(
                                                 modifier = Modifier.padding(9.dp)
                                             ) {
+                                                if (!message.fromUser) {
+                                                    Text(message.speaker ?: "ASTRA", color = AstraBlue, style = MaterialTheme.typography.labelSmall)
+                                                }
                                                 AndroidView(
                                                     factory = { viewContext ->
                                                         TextView(viewContext).apply {
@@ -1390,7 +1448,7 @@ fun AstraScreen(
                                 if (busy && chatSearchQuery.isBlank()) {
                                     item {
                                         Text(
-                                            "ASTRA is thinking...",
+                                            "${selectedAssistant} is thinking...",
                                             color = AstraBlue
                                         )
                                     }
