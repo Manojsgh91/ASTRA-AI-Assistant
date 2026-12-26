@@ -429,9 +429,14 @@ fun AstraScreen(speak: (String) -> Unit, isSpeaking: State<Boolean>) {
                 }
 
                 messages.add(ChatMessage(answer, false))
-                avatarExpression = AstraExpression.SPEAKING
-                // The avatar mouth follows the real Android TTS callbacks.
-                // Do not estimate speech duration from character count.
+                if (voiceEnabled) {
+                    // Speak the actual assistant response. The avatar mouth animation
+                    // is driven by TextToSpeech progress callbacks, not a guessed timer.
+                    avatarExpression = AstraExpression.SPEAKING
+                    speak(answer)
+                } else {
+                    avatarExpression = AstraExpression.IDLE
+                }
             } catch (error: Exception) {
                 avatarExpression = AstraExpression.CONCERNED
 
