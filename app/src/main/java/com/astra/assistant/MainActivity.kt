@@ -73,6 +73,8 @@ class MainActivity : ComponentActivity(),
 
     private var tts: TextToSpeech? = null
     private val isSpeaking = mutableStateOf(false)
+    private val mouthOpen = mutableStateOf(0f)
+    @Volatile private var currentSpeechText: String = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -82,7 +84,8 @@ class MainActivity : ComponentActivity(),
         setContent {
             AstraScreen(
                 speak = { speak(it) },
-                isSpeaking = isSpeaking
+                isSpeaking = isSpeaking,
+                mouthOpen = mouthOpen
             )
         }
     }
@@ -96,14 +99,43 @@ class MainActivity : ComponentActivity(),
                         runOnUiThread { isSpeaking.value = true }
                     }
                     override fun onDone(utteranceId: String?) {
-                        runOnUiThread { isSpeaking.value = false }
+                        runOnUiThread {
+                            isSpeaking.value = false
+                            mouthOpen.value = 0f
+                        }
+                    }
+                    override fun onRangeStart(
+                        utteranceId: String?,
+                        start: Int,
+                        end: Int,
+                        frame: Int
+                    ) {
+                        val segment = currentSpeechText
+                            .substring(start.coerceIn(0, currentSpeechText.length),
+                                end.coerceIn(0, currentSpeechText.length))
+                            .lowercase(Locale.UK)
+                        val openness = when {
+                            segment.any { it in "aɑæɒ" } -> 1.0f
+                            segment.any { it in "eɛɜ" } -> 0.72f
+                            segment.any { it in "iouʌ" } -> 0.48f
+                            segment.any { it in "bmp" } -> 0.12f
+                            segment.isBlank() -> 0.22f
+                            else -> 0.38f
+                        }
+                        runOnUiThread { mouthOpen.value = openness }
                     }
                     override fun onStop(utteranceId: String?, interrupted: Boolean) {
-                        runOnUiThread { isSpeaking.value = false }
+                        runOnUiThread {
+                            isSpeaking.value = false
+                            mouthOpen.value = 0f
+                        }
                     }
                     @Deprecated("Deprecated in Java")
                     override fun onError(utteranceId: String?) {
-                        runOnUiThread { isSpeaking.value = false }
+                        runOnUiThread {
+                            isSpeaking.value = false
+                            mouthOpen.value = 0f
+                        }
                     }
                 }
             )
@@ -111,6 +143,8 @@ class MainActivity : ComponentActivity(),
     }
 
     private fun speak(text: String) {
+        currentSpeechText = text
+        mouthOpen.value = 0.25f
         tts?.speak(
             text,
             TextToSpeech.QUEUE_FLUSH,
@@ -121,6 +155,7 @@ class MainActivity : ComponentActivity(),
 
     override fun onDestroy() {
         isSpeaking.value = false
+        mouthOpen.value = 0f
         tts?.stop()
         tts?.shutdown()
         super.onDestroy()
@@ -166,7 +201,11 @@ private fun copyToClipboard(
 }
 
 @Composable
-fun AstraScreen(speak: (String) -> Unit, isSpeaking: State<Boolean>) {
+fun AstraScreen(
+    speak: (String) -> Unit,
+    isSpeaking: State<Boolean>,
+    mouthOpen: State<Float>
+) {
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -642,6 +681,7 @@ fun AstraScreen(speak: (String) -> Unit, isSpeaking: State<Boolean>) {
                 // ORIGINAL ASTRA PHOTO — no replacement character
                 AstraPhotoAvatar(
                     speaking = isSpeaking.value,
+                    mouthOpen = mouthOpen.value,
                     refreshKey = avatarRefreshKey,
                     expression = avatarExpression,
                     modifier = Modifier.fillMaxSize()
