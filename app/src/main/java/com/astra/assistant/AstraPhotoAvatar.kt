@@ -38,6 +38,7 @@ import kotlin.random.Random
 fun AstraPhotoAvatar(
     speaking: Boolean,
     mouthOpen: Float,
+    mouthWidth: Float = 1f,
     refreshKey: Int,
     expression: AstraExpression = AstraExpression.IDLE,
     modifier: Modifier = Modifier
@@ -67,6 +68,11 @@ fun AstraPhotoAvatar(
         targetValue = if (speaking) mouthOpen.coerceIn(0f, 1f) else 0f,
         animationSpec = tween(durationMillis = 75),
         label = "speech-mouth-easing"
+    )
+    val animatedMouthWidth by animateFloatAsState(
+        targetValue = if (speaking) mouthWidth.coerceIn(0.55f, 1.25f) else 1f,
+        animationSpec = tween(durationMillis = 65),
+        label = "speech-mouth-width"
     )
     LaunchedEffect(Unit) {
         while (true) {
@@ -188,25 +194,25 @@ fun AstraPhotoAvatar(
                         left + imageWidth * 0.466f,
                         top + imageHeight * 0.187f
                     )
-                    val mouthWidth = imageWidth * 0.034f
+                    val mouthShapeWidth = imageWidth * 0.034f * animatedMouthWidth
                     val expressionScale = if (expression == AstraExpression.HAPPY) 1.12f else 1f
                     val mouthHeight = imageHeight *
                         (0.0025f + 0.017f * animatedMouthOpen) * expressionScale
                     drawOval(
                         color = Color(0xFF7D2945),
                         topLeft = Offset(
-                            mouthCenter.x - mouthWidth / 2f,
+                            mouthCenter.x - mouthShapeWidth / 2f,
                             mouthCenter.y - mouthHeight / 2f
                         ),
-                        size = Size(mouthWidth, mouthHeight)
+                        size = Size(mouthShapeWidth, mouthHeight)
                     )
                     drawOval(
                         color = Color(0xFFE66C89),
                         topLeft = Offset(
-                            mouthCenter.x - mouthWidth * 0.40f,
+                            mouthCenter.x - mouthShapeWidth * 0.40f,
                             mouthCenter.y + mouthHeight * 0.10f
                         ),
-                        size = Size(mouthWidth * 0.80f, mouthHeight * 0.30f)
+                        size = Size(mouthShapeWidth * 0.80f, mouthHeight * 0.30f)
                     )
                 }
             }
