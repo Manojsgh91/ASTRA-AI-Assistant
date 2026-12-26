@@ -1,0 +1,7 @@
+name = "astra-ai-gateway"
+main = "worker/index.js"
+compatibility_date = "2026-12-26"
+
+[vars]
+ALLOWED_ORIGINS = "https://youtube-ai-creator.manojsgh91.workers.dev"
+FREE_PROVIDERS_JSON = "[]"
