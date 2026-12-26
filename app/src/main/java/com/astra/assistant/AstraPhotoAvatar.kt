@@ -29,69 +29,69 @@ import java.io.File
 import kotlin.math.min
 
 /**
- * Animates the exact portrait committed in app/src/main/assets.
- * Existing locally imported portraits and the drawable fallback remain supported.
+ * Animated rendering layer over ASTRA's original portrait.
+ * No replacement artwork is generated: the repository PNG remains the base image.
  */
 @Composable
 fun AstraPhotoAvatar(
     speaking: Boolean,
     refreshKey: Int,
+    expression: AstraExpression = AstraExpression.IDLE,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val photoFile = remember { File(context.filesDir, "astra_avatar.png") }
-
     val bitmap = remember(refreshKey, photoFile.lastModified()) {
-        val local = if (photoFile.exists()) {
+        val imported = if (photoFile.exists()) {
             runCatching { BitmapFactory.decodeFile(photoFile.absolutePath) }.getOrNull()
         } else null
-        val repositoryOriginal = runCatching {
+        val original = runCatching {
             context.assets.open("file_00000000a34481f4a20ef9d94b73a098.png").use {
                 BitmapFactory.decodeStream(it)
             }
         }.getOrNull()
-        local ?: repositoryOriginal
+        imported ?: original
             ?: BitmapFactory.decodeResource(context.resources, R.drawable.astra_avatar)
     }
 
     var blink by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         while (true) {
-            delay(2600L)
+            delay(2400L)
             blink = true
-            delay(105L)
+            delay(110L)
             blink = false
-            delay(180L)
+            delay(160L)
         }
     }
 
-    val motion = rememberInfiniteTransition(label = "astra-face-motion")
-    val mouthPulse by motion.animateFloat(
-        initialValue = 0.08f,
+    val transition = rememberInfiniteTransition(label = "astra-expression-motion")
+    val mouthPulse by transition.animateFloat(
+        initialValue = 0.06f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(175),
+            animation = tween(155),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "astra-lip-sync"
+        label = "tts-mouth-motion"
     )
-    val gazeX by motion.animateFloat(
+    val gaze by transition.animateFloat(
         initialValue = -1f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(3100),
+            animation = tween(2600),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "astra-eye-gaze-x"
+        label = "eye-gaze"
     )
-    val gazeY by motion.animateFloat(
-        initialValue = 0.35f,
-        targetValue = -0.35f,
+    val browMotion by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(2300),
+            animation = tween(1700),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "astra-eye-gaze-y"
+        label = "eyebrow-expression"
     )
 
     Box(modifier = modifier) {
@@ -103,16 +103,24 @@ fun AstraPhotoAvatar(
                 contentScale = ContentScale.Fit
             )
             Canvas(Modifier.fillMaxSize()) {
-                val imageRatio = bitmap.width.toFloat() / bitmap.height.toFloat()
-                val imageWidth = min(size.width, size.height * imageRatio)
-                val imageHeight = imageWidth / imageRatio
+                val ratio = bitmap.width.toFloat() / bitmap.height.toFloat()
+                val imageWidth = min(size.width, size.height * ratio)
+                val imageHeight = imageWidth / ratio
                 val left = (size.width - imageWidth) / 2f
                 val top = (size.height - imageHeight) / 2f
 
+                // Face landmarks are relative to the supplied portrait, so resizing
+                // the UI does not move the animation away from the face.
                 val eyeY = top + imageHeight * 0.132f
                 val eyeWidth = imageWidth * 0.043f
                 val pupilWidth = imageWidth * 0.010f
                 val pupilHeight = imageHeight * 0.006f
+                val gazeScale = when (expression) {
+                    AstraExpression.LISTENING -> 1.0f
+                    AstraExpression.THINKING -> -0.65f
+                    else -> 0.55f
+                }
+
                 listOf(0.399f, 0.505f).forEach { x ->
                     if (blink) {
                         drawLine(
@@ -126,13 +134,30 @@ fun AstraPhotoAvatar(
                             color = Color(0xFF30252B),
                             topLeft = Offset(
                                 left + imageWidth * x - pupilWidth / 2f +
-                                    gazeX * imageWidth * 0.0022f,
-                                eyeY - pupilHeight / 2f +
-                                    gazeY * imageHeight * 0.0012f
+                                    gaze * imageWidth * 0.0020f * gazeScale,
+                                eyeY - pupilHeight / 2f
                             ),
                             size = Size(pupilWidth, pupilHeight)
                         )
                     }
+                }
+
+                // Very restrained eyebrow movement gives expression cues while
+                // leaving the original face, glasses and styling intact.
+                val browBaseY = top + imageHeight * 0.119f
+                val browShift = when (expression) {
+                    AstraExpression.HAPPY -> -imageHeight * 0.0012f * browMotion
+                    AstraExpression.SURPRISED -> -imageHeight * 0.0020f
+                    AstraExpression.CONCERNED -> imageHeight * 0.0015f * browMotion
+                    else -> 0f
+                }
+                listOf(0.399f, 0.505f).forEach { x ->
+                    drawLine(
+                        color = Color(0x6630252B),
+                        start = Offset(left + imageWidth * x - eyeWidth * 0.42f, browBaseY + browShift),
+                        end = Offset(left + imageWidth * x + eyeWidth * 0.42f, browBaseY + browShift),
+                        strokeWidth = (imageWidth * 0.0014f).coerceAtLeast(1f)
+                    )
                 }
 
                 if (speaking) {
@@ -141,7 +166,9 @@ fun AstraPhotoAvatar(
                         top + imageHeight * 0.187f
                     )
                     val mouthWidth = imageWidth * 0.034f
-                    val mouthHeight = imageHeight * (0.0035f + 0.014f * mouthPulse)
+                    val expressionScale = if (expression == AstraExpression.HAPPY) 1.12f else 1f
+                    val mouthHeight = imageHeight *
+                        (0.0035f + 0.014f * mouthPulse) * expressionScale
                     drawOval(
                         color = Color(0xFF7D2945),
                         topLeft = Offset(
