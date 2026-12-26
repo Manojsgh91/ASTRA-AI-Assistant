@@ -643,6 +643,7 @@ fun AstraScreen(speak: (String) -> Unit, isSpeaking: State<Boolean>) {
                 AstraPhotoAvatar(
                     speaking = isSpeaking.value,
                     refreshKey = avatarRefreshKey,
+                    expression = avatarExpression,
                     modifier = Modifier.fillMaxSize()
                 )
 
