@@ -85,16 +85,23 @@ fun AstraPhotoAvatar(
         }
     }
 
-    val transition = rememberInfiniteTransition(label = "astra-expression-motion")
-    val gaze by transition.animateFloat(
-        initialValue = -1f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2600),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "eye-gaze"
+    var gazeTarget by remember { mutableStateOf(0f) }
+    val gaze by animateFloatAsState(
+        targetValue = gazeTarget,
+        animationSpec = tween(durationMillis = 240),
+        label = "natural-eye-saccade"
     )
+    LaunchedEffect(Unit) {
+        while (true) {
+            // Short, irregular eye movements with pauses feel less robotic
+            // than continuously sweeping the pupils from side to side.
+            delay(Random.nextLong(650L, 1650L))
+            gazeTarget = Random.nextFloat() * 2f - 1f
+            delay(Random.nextLong(180L, 420L))
+            gazeTarget = Random.nextFloat() * 1.1f - 0.55f
+        }
+    }
+    val transition = rememberInfiniteTransition(label = "astra-expression-motion")
     val browMotion by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
