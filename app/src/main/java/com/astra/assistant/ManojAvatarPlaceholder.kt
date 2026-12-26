@@ -33,7 +33,7 @@ fun ManojAvatarPlaceholder(
             setOnPreparedListener { player ->
                 player.setVolume(0f, 0f)
                 player.isLooping = true
-                if (shouldPlay.value) start()
+                start()
             }
             setOnErrorListener { _, _, _ ->
                 videoFailed.value = true
@@ -60,12 +60,7 @@ fun ManojAvatarPlaceholder(
             modifier = Modifier.fillMaxSize(),
             update = { view ->
                 shouldPlay.value = speaking
-                if (speaking && !videoFailed.value) {
-                    view.start()
-                } else {
-                    view.pause()
-                    view.seekTo(0)
-                }
+                if (!videoFailed.value && !view.isPlaying) view.start()
             }
         )
     }
