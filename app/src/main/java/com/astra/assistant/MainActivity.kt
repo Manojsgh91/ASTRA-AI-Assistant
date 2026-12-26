@@ -281,12 +281,45 @@ fun AstraScreen(
     }
 
     val messages = remember {
-        mutableStateListOf(
-            ChatMessage(
-                "Hello. I am ASTRA, your personal AI companion. Speak naturally whenever you are ready.",
-                false
+        mutableStateListOf<ChatMessage>().apply {
+            val saved = preferences.getString("chat_history", null)
+            if (!saved.isNullOrBlank()) {
+                try {
+                    val history = JSONArray(saved)
+                    for (index in 0 until history.length()) {
+                        val item = history.getJSONObject(index)
+                        add(
+                            ChatMessage(
+                                item.optString("text"),
+                                item.optBoolean("fromUser")
+                            )
+                        )
+                    }
+                } catch (_: Exception) {
+                    clear()
+                }
+            }
+            if (isEmpty()) {
+                add(
+                    ChatMessage(
+                        "Hello. I am ASTRA, your personal AI companion. Speak naturally whenever you are ready.",
+                        false
+                    )
+                )
+            }
+        }
+    }
+
+    LaunchedEffect(messages.size) {
+        val history = JSONArray()
+        messages.takeLast(300).forEach { message ->
+            history.put(
+                JSONObject()
+                    .put("text", message.text)
+                    .put("fromUser", message.fromUser)
             )
-        )
+        }
+        preferences.edit().putString("chat_history", history.toString()).apply()
     }
 
     var input by remember { mutableStateOf("") }
