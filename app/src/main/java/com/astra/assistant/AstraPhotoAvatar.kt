@@ -29,8 +29,8 @@ import java.io.File
 import kotlin.math.min
 
 /**
- * Loads the bundled ASTRA portrait automatically. A user-supplied replacement
- * already stored on-device is retained for backwards compatibility.
+ * Loads the bundled ASTRA portrait automatically. A previously saved local
+ * replacement is retained for backward compatibility.
  */
 @Composable
 fun AstraPhotoAvatar(
@@ -76,7 +76,6 @@ fun AstraPhotoAvatar(
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Fit
             )
-
             Canvas(Modifier.fillMaxSize()) {
                 val imageRatio = bitmap.width.toFloat() / bitmap.height.toFloat()
                 val imageWidth = min(size.width, size.height * imageRatio)
