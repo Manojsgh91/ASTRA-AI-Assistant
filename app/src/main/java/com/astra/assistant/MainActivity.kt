@@ -74,6 +74,7 @@ class MainActivity : ComponentActivity(),
     private var tts: TextToSpeech? = null
     private val isSpeaking = mutableStateOf(false)
     private val mouthOpen = mutableStateOf(0f)
+    private val mouthWidth = mutableStateOf(1f)
     @Volatile private var currentSpeechText: String = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -85,7 +86,8 @@ class MainActivity : ComponentActivity(),
             AstraScreen(
                 speak = { speak(it) },
                 isSpeaking = isSpeaking,
-                mouthOpen = mouthOpen
+                mouthOpen = mouthOpen,
+                mouthWidth = mouthWidth
             )
         }
     }
@@ -102,6 +104,7 @@ class MainActivity : ComponentActivity(),
                         runOnUiThread {
                             isSpeaking.value = false
                             mouthOpen.value = 0f
+                            mouthWidth.value = 1f
                         }
                     }
                     override fun onRangeStart(
@@ -114,6 +117,8 @@ class MainActivity : ComponentActivity(),
                             .substring(start.coerceIn(0, currentSpeechText.length),
                                 end.coerceIn(0, currentSpeechText.length))
                             .lowercase(Locale.UK)
+                        // TTS range callbacks provide text timing, not exact phonemes.
+                        // Approximate different visible mouth shapes from each segment.
                         val openness = when {
                             segment.any { it in "aɑæɒ" } -> 1.0f
                             segment.any { it in "eɛɜ" } -> 0.72f
@@ -122,7 +127,16 @@ class MainActivity : ComponentActivity(),
                             segment.isBlank() -> 0.22f
                             else -> 0.38f
                         }
-                        runOnUiThread { mouthOpen.value = openness }
+                        val width = when {
+                            segment.any { it in "ouʊɔw" } -> 0.72f
+                            segment.any { it in "iɪeɛ" } -> 1.18f
+                            segment.any { it in "bmp" } -> 0.62f
+                            else -> 1.0f
+                        }
+                        runOnUiThread {
+                            mouthOpen.value = openness
+                            mouthWidth.value = width
+                        }
                     }
                     override fun onStop(utteranceId: String?, interrupted: Boolean) {
                         runOnUiThread {
@@ -145,6 +159,7 @@ class MainActivity : ComponentActivity(),
     private fun speak(text: String) {
         currentSpeechText = text
         mouthOpen.value = 0.25f
+        mouthWidth.value = 1f
         tts?.speak(
             text,
             TextToSpeech.QUEUE_FLUSH,
@@ -156,6 +171,7 @@ class MainActivity : ComponentActivity(),
     override fun onDestroy() {
         isSpeaking.value = false
         mouthOpen.value = 0f
+        mouthWidth.value = 1f
         tts?.stop()
         tts?.shutdown()
         super.onDestroy()
@@ -204,7 +220,8 @@ private fun copyToClipboard(
 fun AstraScreen(
     speak: (String) -> Unit,
     isSpeaking: State<Boolean>,
-    mouthOpen: State<Float>
+    mouthOpen: State<Float>,
+    mouthWidth: State<Float>
 ) {
 
     val context = LocalContext.current
@@ -710,6 +727,7 @@ fun AstraScreen(
                 AstraPhotoAvatar(
                     speaking = isSpeaking.value,
                     mouthOpen = mouthOpen.value,
+                    mouthWidth = mouthWidth.value,
                     refreshKey = avatarRefreshKey,
                     expression = avatarExpression,
                     modifier = Modifier.fillMaxSize()
