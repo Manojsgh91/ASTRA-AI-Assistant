@@ -3,6 +3,7 @@ package com.astra.assistant
 import android.graphics.BitmapFactory
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -27,6 +28,7 @@ import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.delay
 import java.io.File
 import kotlin.math.min
+import kotlin.random.Random
 
 /**
  * Animated rendering layer over ASTRA's original portrait.
@@ -56,13 +58,30 @@ fun AstraPhotoAvatar(
     }
 
     var blink by remember { mutableStateOf(false) }
+    val blinkAmount by animateFloatAsState(
+        targetValue = if (blink) 1f else 0f,
+        animationSpec = tween(durationMillis = 85),
+        label = "natural-blink"
+    )
+    val animatedMouthOpen by animateFloatAsState(
+        targetValue = if (speaking) mouthOpen.coerceIn(0f, 1f) else 0f,
+        animationSpec = tween(durationMillis = 75),
+        label = "speech-mouth-easing"
+    )
     LaunchedEffect(Unit) {
         while (true) {
-            delay(2400L)
+            // Human-like variation avoids a mechanical, metronomic blink.
+            delay(Random.nextLong(2200L, 4700L))
             blink = true
-            delay(110L)
+            delay(Random.nextLong(75L, 115L))
             blink = false
-            delay(160L)
+            // Occasionally add a short second blink.
+            if (Random.nextFloat() < 0.16f) {
+                delay(130L)
+                blink = true
+                delay(75L)
+                blink = false
+            }
         }
     }
 
@@ -114,7 +133,7 @@ fun AstraPhotoAvatar(
                 }
 
                 listOf(0.399f, 0.505f).forEach { x ->
-                    if (blink) {
+                    if (blinkAmount > 0.55f) {
                         drawLine(
                             color = Color(0xFF30252B),
                             start = Offset(left + imageWidth * x - eyeWidth / 2f, eyeY),
@@ -160,7 +179,7 @@ fun AstraPhotoAvatar(
                     val mouthWidth = imageWidth * 0.034f
                     val expressionScale = if (expression == AstraExpression.HAPPY) 1.12f else 1f
                     val mouthHeight = imageHeight *
-                        (0.0025f + 0.017f * mouthOpen.coerceIn(0f, 1f)) * expressionScale
+                        (0.0025f + 0.017f * animatedMouthOpen) * expressionScale
                     drawOval(
                         color = Color(0xFF7D2945),
                         topLeft = Offset(
