@@ -169,27 +169,8 @@ fun AstraScreen(speak: (String) -> Unit) {
 
     var input by remember { mutableStateOf("") }
 
-    var apiKey by remember {
-        mutableStateOf(
-            preferences.getString("api_key", "") ?: ""
-        )
-    }
-
-    var endpoint by remember {
-        mutableStateOf(
-            preferences.getString(
-                "endpoint",
-                "https://api.openai.com/v1/chat/completions"
-            ) ?: "https://api.openai.com/v1/chat/completions"
-        )
-    }
-
-    var model by remember {
-        mutableStateOf(
-            preferences.getString("model", "gpt-4o-mini")
-                ?: "gpt-4o-mini"
-        )
-    }
+    var gatewayUrl by remember { mutableStateOf(preferences.getString("gateway_url", "") ?: "") }
+    var appToken by remember { mutableStateOf(preferences.getString("app_token", "") ?: "") }
 
     var onlineEnabled by remember {
         mutableStateOf(
@@ -354,10 +335,10 @@ fun AstraScreen(speak: (String) -> Unit) {
 
         if (question.isEmpty() || busy) return
 
-        if (onlineEnabled && apiKey.isBlank()) {
+        if (onlineEnabled && (gatewayUrl.isBlank() || appToken.isBlank())) {
             messages.add(
                 ChatMessage(
-                    "Please open Online AI settings and enter your API key first.",
+                    "Please configure the ASTRA gateway URL and Android app token in settings first.",
                     false
                 )
             )
@@ -378,65 +359,23 @@ fun AstraScreen(speak: (String) -> Unit) {
                 val answer = if (onlineEnabled) {
                     withContext(Dispatchers.IO) {
                         val history = JSONArray()
-
-                        history.put(
-                            JSONObject()
-                                .put("role", "system")
-                                .put(
-                                    "content",
-                                    "You are ASTRA, a warm, helpful and intelligent personal AI companion. Be supportive, respectful and honest."
-                                )
-                        )
-
+                        history.put(JSONObject().put("role", "system").put("content", "You are ASTRA, a warm, helpful and intelligent personal AI companion. Be supportive, respectful and honest."))
                         historyMessages.forEach { message ->
-                            history.put(
-                                JSONObject()
-                                    .put(
-                                        "role",
-                                        if (message.fromUser) "user"
-                                        else "assistant"
-                                    )
-                                    .put("content", message.text)
-                            )
+                            history.put(JSONObject().put("role", if (message.fromUser) "user" else "assistant").put("content", message.text))
                         }
-
-                        val payload = JSONObject()
-                            .put("model", model)
-                            .put("messages", history)
-
-                        val body = payload.toString().toRequestBody(
-                            "application/json".toMediaType()
-                        )
-
+                        val payload = JSONObject().put("messages", history)
+                        val body = payload.toString().toRequestBody("application/json".toMediaType())
                         val request = Request.Builder()
-                            .url(endpoint)
-                            .addHeader(
-                                "Authorization",
-                                "Bearer $apiKey"
-                            )
+                            .url(gatewayUrl.trimEnd('/') + "/v1/chat/completions")
+                            .addHeader("Authorization", "Bearer $appToken")
                             .post(body)
                             .build()
-
-                        client.newCall(request)
-                            .execute()
-                            .use { response ->
-                                val result =
-                                    response.body?.string().orEmpty()
-
-                                if (!response.isSuccessful) {
-                                    throw Exception(
-                                        "API error ${response.code}: $result"
-                                    )
-                                }
-
-                                JSONObject(result)
-                                    .getJSONArray("choices")
-                                    .getJSONObject(0)
-                                    .getJSONObject("message")
-                                    .getString("content")
-                            }
-                    }
-                } else if (localReady) {
+                        client.newCall(request).execute().use { response ->
+                            val result = response.body?.string().orEmpty()
+                            if (!response.isSuccessful) throw Exception("ASTRA gateway error ${response.code}: $result")
+                            JSONObject(result).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
+                        }
+                    }                } else if (localReady) {
                     LocalGemmaEngine.generate(question)
                 } else {
                     throw Exception(
@@ -586,7 +525,7 @@ fun AstraScreen(speak: (String) -> Unit) {
                 Spacer(Modifier.height(8.dp))
 
                 Text(
-                    "Online AI is optional. ASTRA can continue using your installed local Gemma model when this feature is disabled.",
+                    "Connect to the central ASTRA gateway. Provider keys and model routing stay on the server; this app stores only its own app credential. Local Gemma remains available offline.",
                     color = Color.LightGray
                 )
 
@@ -619,38 +558,29 @@ fun AstraScreen(speak: (String) -> Unit) {
                 Spacer(Modifier.height(20.dp))
 
                 OutlinedTextField(
-                    value = apiKey,
-                    onValueChange = { apiKey = it },
-                    label = { Text("API key") },
+                    value = gatewayUrl,
+                    onValueChange = { gatewayUrl = it },
+                    label = { Text("ASTRA gateway URL") },
+                    placeholder = { Text("https://your-astra-worker.workers.dev") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+
+                Spacer(Modifier.height(14.dp))
+
+                OutlinedTextField(
+                    value = appToken,
+                    onValueChange = { appToken = it },
+                    label = { Text("ASTRA Android app token") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation()
                 )
 
-                Spacer(Modifier.height(14.dp))
-
-                OutlinedTextField(
-                    value = endpoint,
-                    onValueChange = { endpoint = it },
-                    label = { Text("API endpoint") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
-                )
-
-                Spacer(Modifier.height(14.dp))
-
-                OutlinedTextField(
-                    value = model,
-                    onValueChange = { model = it },
-                    label = { Text("Online AI model") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
-                )
-
                 Spacer(Modifier.height(12.dp))
 
                 Text(
-                    "The default values are for an OpenAI-compatible API.",
+                    "ASTRA automatically selects an enabled free provider. Paid models are disabled. Never enter a provider API key here.",
                     color = Color.LightGray,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -660,23 +590,18 @@ fun AstraScreen(speak: (String) -> Unit) {
                 Button(
                     onClick = {
                         preferences.edit()
-                            .putString("api_key", apiKey.trim())
-                            .putString("endpoint", endpoint.trim())
-                            .putString("model", model.trim())
+                            .putString("gateway_url", gatewayUrl.trim().trimEnd('/'))
+                            .putString("app_token", appToken.trim())
                             .putBoolean("online_enabled", onlineEnabled)
                             .apply()
-
-                        apiKey = apiKey.trim()
-                        endpoint = endpoint.trim()
-                        model = model.trim()
+                        gatewayUrl = gatewayUrl.trim().trimEnd('/')
+                        appToken = appToken.trim()
                         onlineSettingsOpen = false
                     },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp),
-                    enabled = endpoint.isNotBlank() && model.isNotBlank()
+                    modifier = Modifier.fillMaxWidth().height(54.dp),
+                    enabled = gatewayUrl.startsWith("https://") && appToken.isNotBlank()
                 ) {
-                    Text("SAVE SETTINGS")
+                    Text("SAVE ASTRA CONNECTION")
                 }
 
                 Spacer(Modifier.height(10.dp))
@@ -684,18 +609,18 @@ fun AstraScreen(speak: (String) -> Unit) {
                 OutlinedButton(
                     onClick = {
                         onlineEnabled = false
-                        apiKey = ""
+                        appToken = ""
 
                         preferences.edit()
                             .putBoolean("online_enabled", false)
-                            .putString("api_key", "")
+                            .putString("app_token", "")
                             .apply()
 
                         onlineSettingsOpen = false
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("DISABLE ONLINE AI AND CLEAR KEY")
+                    Text("DISABLE ONLINE AI AND CLEAR APP TOKEN")
                 }
             }
         } else {
