@@ -117,6 +117,7 @@ class MainActivity : ComponentActivity(),
                             isSpeaking.value = false
                             mouthOpen.value = 0f
                             mouthWidth.value = 1f
+                            ttsStatus.value = "Voice replies are ready."
                         }
                     }
                     override fun onRangeStart(
@@ -155,6 +156,7 @@ class MainActivity : ComponentActivity(),
                             isSpeaking.value = false
                             mouthOpen.value = 0f
                             mouthWidth.value = 1f
+                            ttsStatus.value = "Voice replies are ready."
                         }
                     }
                     @Deprecated("Deprecated in Java")
@@ -163,6 +165,7 @@ class MainActivity : ComponentActivity(),
                             isSpeaking.value = false
                             mouthOpen.value = 0f
                             mouthWidth.value = 1f
+                            ttsStatus.value = "Android reported an error while speaking."
                         }
                     }
                 }
@@ -185,6 +188,8 @@ class MainActivity : ComponentActivity(),
             return
         }
         currentSpeechText = text
+        // Pause recognition before audio starts, not only after TTS onStart.
+        isSpeaking.value = true
         mouthOpen.value = 0.25f
         mouthWidth.value = 1f
         val result = tts?.speak(
