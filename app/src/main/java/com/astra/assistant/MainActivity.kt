@@ -428,6 +428,7 @@ fun AstraScreen(
     var showRenameConversation by remember { mutableStateOf(false) }
     var showDeleteConversationConfirmation by remember { mutableStateOf(false) }
     var conversationTitleInput by remember { mutableStateOf("") }
+    var voiceStatus by remember { mutableStateOf("Voice is off") }
     fun saveActiveConversationSnapshot() {
         val index = conversations.indexOfFirst { it.id == activeConversationId }
         if (index >= 0) {
@@ -501,7 +502,6 @@ fun AstraScreen(
 
     var voiceEnabled by remember { mutableStateOf(false) }
     var conversationActive by remember { mutableStateOf(false) }
-    var voiceStatus by remember { mutableStateOf("Voice is off") }
 
     var busy by remember { mutableStateOf(false) }
     var localReady by remember { mutableStateOf(false) }
@@ -680,7 +680,6 @@ fun AstraScreen(
         if (onlineEnabled && (gatewayUrl.isBlank() || appToken.isBlank())) {
             val problem = "Please configure the ASTRA gateway URL and Android app token in settings first."
             messages.add(ChatMessage(problem, false))
-            showChat = true
             if (voiceEnabled) speak(problem)
             return
         }
@@ -689,7 +688,6 @@ fun AstraScreen(
         input = ""
         busy = true
         avatarExpression = AstraExpression.THINKING
-        showChat = true
 
         val historyMessages = messages.toList().takeLast(20)
 
@@ -732,8 +730,7 @@ fun AstraScreen(
 
                 messages.add(ChatMessage(answer, false))
                 if (voiceEnabled) {
-                    // Speak the actual assistant response. The avatar mouth animation
-                    // is driven by TextToSpeech progress callbacks, not a guessed timer.
+                    // Speak the actual assistant response; chat history is saved separately.
                     avatarExpression = AstraExpression.SPEAKING
                     speak(answer)
                 } else {
