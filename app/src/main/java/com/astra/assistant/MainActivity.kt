@@ -533,7 +533,8 @@ fun AstraScreen(
     }
 
     AstraVoiceController(
-        enabled = voiceEnabled && !busy && !onlineSettingsOpen,
+        // Do not let speech recognition transcribe ASTRA's own spoken response.
+        enabled = voiceEnabled && !busy && !isSpeaking.value && !onlineSettingsOpen,
         onStatus = { status ->
             voiceStatus = status
             val lowerStatus = status.lowercase(Locale.UK)
@@ -799,6 +800,13 @@ fun AstraScreen(
                         color = Color.LightGray,
                         style = MaterialTheme.typography.bodySmall
                     )
+                    if (voiceEnabled) {
+                        Text(
+                            ttsStatus.value,
+                            color = Color.LightGray,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
                 }
 
                 // MODEL STATUS
