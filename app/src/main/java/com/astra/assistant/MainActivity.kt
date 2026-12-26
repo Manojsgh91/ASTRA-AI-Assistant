@@ -6,6 +6,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.text.method.LinkMovementMethod
+import android.text.util.Linkify
+import android.widget.TextView
 import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
@@ -38,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -417,6 +421,25 @@ fun AstraScreen(
                         copyingModel = false
                     }
                 }
+            }
+        }
+    }
+
+    val downloadChatLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        if (uri != null) {
+            val transcript = messages.map { message ->
+                val speaker = if (message.fromUser) "You" else "ASTRA"
+                "$speaker:\n${message.text}"
+            }.joinToString("\n\n")
+            try {
+                context.contentResolver.openOutputStream(uri)?.use { output ->
+                    output.write(transcript.toByteArray(Charsets.UTF_8))
+                }
+                voiceStatus = "Chat transcript saved."
+            } catch (error: Exception) {
+                voiceStatus = "Could not save chat: ${error.message}"
             }
         }
     }
@@ -911,6 +934,14 @@ fun AstraScreen(
                                 )
 
                                 TextButton(
+                                    onClick = {
+                                        downloadChatLauncher.launch("ASTRA-chat.txt")
+                                    }
+                                ) {
+                                    Text("Download")
+                                }
+
+                                TextButton(
                                     onClick = { showChat = false }
                                 ) {
                                     Text("Close")
@@ -945,12 +976,22 @@ fun AstraScreen(
                                             Column(
                                                 modifier = Modifier.padding(9.dp)
                                             ) {
-                                                SelectionContainer {
-                                                    Text(
-                                                        message.text,
-                                                        color = Color.White
-                                                    )
-                                                }
+                                                AndroidView(
+                                                    factory = { viewContext ->
+                                                        TextView(viewContext).apply {
+                                                            setTextColor(android.graphics.Color.WHITE)
+                                                            textSize = 14f
+                                                            autoLinkMask = Linkify.WEB_URLS
+                                                            linksClickable = true
+                                                            movementMethod = LinkMovementMethod.getInstance()
+                                                            setTextIsSelectable(true)
+                                                        }
+                                                    },
+                                                    update = { textView ->
+                                                        textView.text = message.text
+                                                        Linkify.addLinks(textView, Linkify.WEB_URLS)
+                                                    }
+                                                )
 
                                                 Row(
                                                     modifier = Modifier.fillMaxWidth(),
