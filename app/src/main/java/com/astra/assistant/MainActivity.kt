@@ -142,6 +142,7 @@ class MainActivity : ComponentActivity(),
                         runOnUiThread {
                             isSpeaking.value = false
                             mouthOpen.value = 0f
+                            mouthWidth.value = 1f
                         }
                     }
                     @Deprecated("Deprecated in Java")
@@ -149,6 +150,7 @@ class MainActivity : ComponentActivity(),
                         runOnUiThread {
                             isSpeaking.value = false
                             mouthOpen.value = 0f
+                            mouthWidth.value = 1f
                         }
                     }
                 }
