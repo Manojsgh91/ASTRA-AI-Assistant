@@ -13,7 +13,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.viewinterop.AndroidView
+import java.io.File
 
 /**
  * Continuously displays MANOJ's original uploaded video. It is muted;
@@ -27,9 +29,16 @@ fun ManojAvatarPlaceholder(
     val context = androidx.compose.ui.platform.LocalContext.current
     val shouldPlay = remember { mutableStateOf(speaking) }
     val videoFailed = remember { mutableStateOf(false) }
-    val videoView = remember(context) {
+    val videoFile = remember(context) {
+        File(context.cacheDir, "Manoj.mp4").also { file ->
+            if (!file.exists() || file.length() == 0L) {
+                context.assets.open("Manoj.mp4").use { input -> file.outputStream().use { input.copyTo(it) } }
+            }
+        }
+    }
+    val videoView = remember(context, videoFile) {
         VideoView(context).apply {
-            setVideoURI(Uri.parse("file:///android_asset/Manoj.mp4"))
+            setVideoPath(videoFile.absolutePath)
             setOnPreparedListener { player ->
                 player.setVolume(0f, 0f)
                 player.isLooping = true
@@ -57,7 +66,9 @@ fun ManojAvatarPlaceholder(
     ) {
         AndroidView(
             factory = { videoView },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().then(
+                Modifier.graphicsLayer { alpha = if (videoFailed.value) 0f else 1f }
+            ),
             update = { view ->
                 shouldPlay.value = speaking
                 if (!videoFailed.value && !view.isPlaying) view.start()
