@@ -3,7 +3,6 @@ package com.astra.assistant
 
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.speech.RecognitionListener
@@ -33,14 +32,9 @@ fun AstraVoiceController(
             null
         } else {
             try {
-                if (
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                    SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
-                ) {
-                    SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-                } else {
-                    SpeechRecognizer.createSpeechRecognizer(context)
-                }
+                // Use Android's configured recognition service. Forcing the
+                // on-device recognizer can fail when its language pack is absent.
+                SpeechRecognizer.createSpeechRecognizer(context)
             } catch (_: Exception) {
                 null
             }
@@ -146,8 +140,21 @@ fun AstraVoiceController(
                         restartListening(1000L)
                     }
 
+                    SpeechRecognizer.ERROR_NO_MATCH,
+                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
+                        onStatus("I didn't catch that. Say Hey ASTRA to start.")
+                        restartListening(500L)
+                    }
+
+                    SpeechRecognizer.ERROR_NETWORK,
+                    SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> {
+                        onStatus("Speech service network problem. Retrying...")
+                        restartListening(1200L)
+                    }
+
                     else -> {
-                        restartListening(700L)
+                        onStatus("Speech recognition error ($error). Retrying...")
+                        restartListening(900L)
                     }
                 }
             }
