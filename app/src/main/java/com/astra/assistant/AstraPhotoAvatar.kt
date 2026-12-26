@@ -19,9 +19,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import java.io.File
 
 /**
- * Shows ASTRA's original portrait while idle and the uploaded HeyGen clip
- * while Android TTS is speaking. The clip is muted so Android TTS remains
- * ASTRA's only voice. If video playback fails, the original portrait remains.
+ * Continuously displays ASTRA's uploaded video. The clip is muted so Android
+ * TTS remains the only voice. The original portrait is a playback fallback.
  */
 @Composable
 fun AstraPhotoAvatar(
@@ -57,7 +56,7 @@ fun AstraPhotoAvatar(
             setOnPreparedListener { player ->
                 player.setVolume(0f, 0f)
                 player.isLooping = true
-                if (shouldPlay.value) start()
+                start()
             }
             setOnErrorListener { _, _, _ ->
                 videoFailed.value = true
@@ -85,18 +84,11 @@ fun AstraPhotoAvatar(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    alpha = if (speaking && !videoFailed.value) 1f else 0f
+                    alpha = if (!videoFailed.value) 1f else 0f
                 },
             update = { view ->
                 shouldPlay.value = speaking
-                if (speaking && !videoFailed.value) {
-                    // VideoView remembers the start request until preparation
-                    // finishes, so the clip also works on the first reply.
-                    view.start()
-                } else {
-                    view.pause()
-                    view.seekTo(0)
-                }
+                if (!videoFailed.value && !view.isPlaying) view.start()
             }
         )
     }
