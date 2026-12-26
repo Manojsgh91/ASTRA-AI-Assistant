@@ -50,9 +50,16 @@ fun AstraPhotoAvatar(
     // Compose has already changed the speaking state.
     val shouldPlay = remember { mutableStateOf(speaking) }
     val videoFailed = remember { mutableStateOf(false) }
-    val videoView = remember(context) {
+    val videoFile = remember(context) {
+        File(context.cacheDir, "astra_talking.mp4").also { file ->
+            if (!file.exists() || file.length() == 0L) {
+                context.assets.open("astra_talking.mp4").use { input -> file.outputStream().use { input.copyTo(it) } }
+            }
+        }
+    }
+    val videoView = remember(context, videoFile) {
         VideoView(context).apply {
-            setVideoURI(Uri.parse("file:///android_asset/astra_talking.mp4"))
+            setVideoPath(videoFile.absolutePath)
             setOnPreparedListener { player ->
                 player.setVolume(0f, 0f)
                 player.isLooping = true
