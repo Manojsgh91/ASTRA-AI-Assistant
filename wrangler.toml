@@ -4,4 +4,4 @@ compatibility_date = "2026-12-26"
 
 [vars]
 ALLOWED_ORIGINS = "https://youtube-ai-creator.manojsgh91.workers.dev"
-FREE_PROVIDERS_JSON = "[]"
+FREE_PROVIDERS_JSON = '[{"name":"OpenRouter Free Models Router","enabled":true,"free":true,"baseUrl":"https://openrouter.ai/api/v1/chat/completions","keyBinding":"OPENROUTER_API_KEY","model":"openrouter/free"}]'
