@@ -65,6 +65,12 @@ data class ChatMessage(
     val pinned: Boolean = false
 )
 
+data class ChatConversation(
+    val id: String,
+    val title: String,
+    val messages: List<ChatMessage>
+)
+
 private fun String.toSafeChatHtml(): String {
     val pattern = Regex("\\[([^\\]]+)]\\((https?://[^\\s)]+)\\)")
     val output = StringBuilder()
@@ -305,48 +311,99 @@ fun AstraScreen(
         )
     }
 
-    val messages = remember {
-        mutableStateListOf<ChatMessage>().apply {
-            val saved = preferences.getString("chat_history", null)
-            if (!saved.isNullOrBlank()) {
+    val conversations = remember {
+        mutableStateListOf<ChatConversation>().apply {
+            val savedConversations = preferences.getString("chat_conversations", null)
+            if (!savedConversations.isNullOrBlank()) {
                 try {
-                    val history = JSONArray(saved)
-                    for (index in 0 until history.length()) {
-                        val item = history.getJSONObject(index)
-                        add(
-                            ChatMessage(
-                                item.optString("text"),
-                                item.optBoolean("fromUser"),
-                                item.optBoolean("pinned", false)
-                            )
-                        )
+                    val stored = JSONArray(savedConversations)
+                    for (i in 0 until stored.length()) {
+                        val item = stored.getJSONObject(i)
+                        val storedMessages = mutableListOf<ChatMessage>()
+                        val entries = item.optJSONArray("messages") ?: JSONArray()
+                        for (j in 0 until entries.length()) {
+                            val entry = entries.getJSONObject(j)
+                            storedMessages.add(ChatMessage(
+                                entry.optString("text"),
+                                entry.optBoolean("fromUser"),
+                                entry.optBoolean("pinned", false)
+                            ))
+                        }
+                        add(ChatConversation(
+                            item.optString("id", java.util.UUID.randomUUID().toString()),
+                            item.optString("title", "New chat"),
+                            storedMessages
+                        ))
                     }
-                } catch (_: Exception) {
-                    clear()
-                }
+                } catch (_: Exception) { clear() }
             }
+            // Migrate the previous single-chat history without losing messages or pins.
             if (isEmpty()) {
-                add(
-                    ChatMessage(
-                        "Hello. I am ASTRA, your personal AI companion. Speak naturally whenever you are ready.",
-                        false
-                    )
-                )
+                val legacy = mutableListOf<ChatMessage>()
+                val oldHistory = preferences.getString("chat_history", null)
+                if (!oldHistory.isNullOrBlank()) {
+                    try {
+                        val entries = JSONArray(oldHistory)
+                        for (i in 0 until entries.length()) {
+                            val entry = entries.getJSONObject(i)
+                            legacy.add(ChatMessage(
+                                entry.optString("text"),
+                                entry.optBoolean("fromUser"),
+                                entry.optBoolean("pinned", false)
+                            ))
+                        }
+                    } catch (_: Exception) { legacy.clear() }
+                }
+                if (legacy.isEmpty()) legacy.add(ChatMessage(
+                    "Hello. I am ASTRA, your personal AI companion. Speak naturally whenever you are ready.",
+                    false
+                ))
+                val firstUserText = legacy.firstOrNull { it.fromUser }?.text
+                val title = firstUserText?.take(32)?.ifBlank { null } ?: "Conversation 1"
+                add(ChatConversation(java.util.UUID.randomUUID().toString(), title, legacy))
             }
         }
     }
+    var activeConversationId by remember {
+        mutableStateOf(conversations.first().id)
+    }
+    val messages = remember(activeConversationId) {
+        mutableStateListOf<ChatMessage>().apply {
+            addAll(conversations.firstOrNull { it.id == activeConversationId }?.messages.orEmpty())
+        }
+    }
 
-    LaunchedEffect(messages.toList()) {
-        val history = JSONArray()
-        messages.takeLast(300).forEach { message ->
-            history.put(
-                JSONObject()
+    LaunchedEffect(messages.toList(), activeConversationId) {
+        val index = conversations.indexOfFirst { it.id == activeConversationId }
+        if (index >= 0) {
+            val current = conversations[index]
+            val firstUserText = messages.firstOrNull { it.fromUser }?.text
+            val title = if (current.title == "New chat" || current.title.startsWith("Conversation ")) {
+                firstUserText?.take(32)?.ifBlank { null } ?: current.title
+            } else current.title
+            conversations[index] = current.copy(title = title, messages = messages.toList().takeLast(300))
+        }
+        val stored = JSONArray()
+        conversations.forEach { conversation ->
+            val entries = JSONArray()
+            conversation.messages.takeLast(300).forEach { message ->
+                entries.put(JSONObject()
                     .put("text", message.text)
                     .put("fromUser", message.fromUser)
-                    .put("pinned", message.pinned)
-            )
+                    .put("pinned", message.pinned))
+            }
+            stored.put(JSONObject()
+                .put("id", conversation.id)
+                .put("title", conversation.title)
+                .put("messages", entries))
         }
-        preferences.edit().putString("chat_history", history.toString()).apply()
+        preferences.edit()
+            .putString("chat_conversations", stored.toString())
+            .putString("chat_history", JSONArray(messages.map { message ->
+                JSONObject().put("text", message.text)
+                    .put("fromUser", message.fromUser).put("pinned", message.pinned)
+            }.takeLast(300).toList()).toString())
+            .apply()
     }
 
     var input by remember { mutableStateOf("") }
@@ -367,6 +424,81 @@ fun AstraScreen(
     var showChat by remember { mutableStateOf(false) }
     var chatSearchQuery by remember { mutableStateOf("") }
     var showClearChatConfirmation by remember { mutableStateOf(false) }
+    var showConversationPicker by remember { mutableStateOf(false) }
+    var showRenameConversation by remember { mutableStateOf(false) }
+    var showDeleteConversationConfirmation by remember { mutableStateOf(false) }
+    var conversationTitleInput by remember { mutableStateOf("") }
+    fun saveActiveConversationSnapshot() {
+        val index = conversations.indexOfFirst { it.id == activeConversationId }
+        if (index >= 0) {
+            conversations[index] = conversations[index].copy(messages = messages.toList())
+        }
+    }
+
+    fun switchConversation(id: String) {
+        if (id == activeConversationId) {
+            showConversationPicker = false
+            return
+        }
+        saveActiveConversationSnapshot()
+        val target = conversations.firstOrNull { it.id == id } ?: return
+        messages.clear()
+        messages.addAll(target.messages)
+        activeConversationId = target.id
+        chatSearchQuery = ""
+        showConversationPicker = false
+    }
+
+    fun createConversation() {
+        saveActiveConversationSnapshot()
+        val fresh = ChatConversation(
+            java.util.UUID.randomUUID().toString(),
+            "New chat",
+            listOf(ChatMessage(
+                "Hello. I am ASTRA, your personal AI companion. Speak naturally whenever you are ready.",
+                false
+            ))
+        )
+        conversations.add(0, fresh)
+        messages.clear()
+        messages.addAll(fresh.messages)
+        activeConversationId = fresh.id
+        chatSearchQuery = ""
+        showConversationPicker = false
+        showChat = true
+    }
+
+    fun renameActiveConversation() {
+        val index = conversations.indexOfFirst { it.id == activeConversationId }
+        if (index >= 0 && conversationTitleInput.isNotBlank()) {
+            conversations[index] = conversations[index].copy(title = conversationTitleInput.trim().take(60))
+            voiceStatus = "Conversation renamed."
+        }
+        showRenameConversation = false
+    }
+
+    fun deleteActiveConversation() {
+        conversations.removeAll { it.id == activeConversationId }
+        if (conversations.isEmpty()) {
+            val fresh = ChatConversation(
+                java.util.UUID.randomUUID().toString(),
+                "New chat",
+                listOf(ChatMessage(
+                    "Hello. I am ASTRA, your personal AI companion. Speak naturally whenever you are ready.",
+                    false
+                ))
+            )
+            conversations.add(fresh)
+        }
+        val next = conversations.first()
+        messages.clear()
+        messages.addAll(next.messages)
+        activeConversationId = next.id
+        chatSearchQuery = ""
+        showDeleteConversationConfirmation = false
+        voiceStatus = "Conversation deleted."
+    }
+
     var voiceEnabled by remember { mutableStateOf(false) }
     var conversationActive by remember { mutableStateOf(false) }
     var voiceStatus by remember { mutableStateOf("Voice is off") }
@@ -648,6 +780,70 @@ fun AstraScreen(
             }
         }
     )
+
+    if (showConversationPicker) {
+        AlertDialog(
+            onDismissRequest = { showConversationPicker = false },
+            title = { Text("Your conversations") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    conversations.forEach { conversation ->
+                        TextButton(
+                            onClick = { switchConversation(conversation.id) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                (if (conversation.id == activeConversationId) "✓ " else "") +
+                                    conversation.title + " · " + conversation.messages.size + " messages",
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { createConversation() }) { Text("New chat") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConversationPicker = false }) { Text("Close") }
+            }
+        )
+    }
+
+    if (showRenameConversation) {
+        AlertDialog(
+            onDismissRequest = { showRenameConversation = false },
+            title = { Text("Rename conversation") },
+            text = {
+                OutlinedTextField(
+                    value = conversationTitleInput,
+                    onValueChange = { conversationTitleInput = it },
+                    singleLine = true,
+                    label = { Text("Conversation name") }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { renameActiveConversation() }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRenameConversation = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showDeleteConversationConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConversationConfirmation = false },
+            title = { Text("Delete this conversation?") },
+            text = { Text("This permanently deletes this conversation and its messages. Other conversations will remain.") },
+            confirmButton = {
+                TextButton(onClick = { deleteActiveConversation() }) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConversationConfirmation = false }) { Text("Cancel") }
+            }
+        )
+    }
 
     if (showClearChatConfirmation) {
         AlertDialog(
@@ -1009,12 +1205,35 @@ fun AstraScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    "CHAT WITH ASTRA",
-                                    color = AstraBlue,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    modifier = Modifier.weight(1f)
-                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        conversations.firstOrNull { it.id == activeConversationId }?.title ?: "CHAT WITH ASTRA",
+                                        color = AstraBlue,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        "${conversations.size} conversations",
+                                        color = Color.LightGray,
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
+
+                                TextButton(onClick = { showConversationPicker = true }) {
+                                    Text("Chats")
+                                }
+                                TextButton(onClick = { createConversation() }) {
+                                    Text("New")
+                                }
+                                TextButton(onClick = {
+                                    conversationTitleInput = conversations.firstOrNull { it.id == activeConversationId }?.title ?: ""
+                                    showRenameConversation = true
+                                }) {
+                                    Text("Rename")
+                                }
+                                TextButton(onClick = { showDeleteConversationConfirmation = true }) {
+                                    Text("Delete")
+                                }
 
                                 TextButton(
                                     onClick = { showClearChatConfirmation = true },
@@ -1025,7 +1244,8 @@ fun AstraScreen(
 
                                 TextButton(
                                     onClick = {
-                                        downloadChatLauncher.launch("ASTRA-chat.txt")
+                                        downloadChatLauncher.launch(((conversations.firstOrNull { it.id == activeConversationId }?.title ?: "ASTRA-chat")
+                                            .replace(Regex("[^A-Za-z0-9._-]"), "_").take(40) + ".txt"))
                                     }
                                 ) {
                                     Text("Download")
