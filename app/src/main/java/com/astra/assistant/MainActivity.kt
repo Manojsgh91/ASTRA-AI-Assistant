@@ -61,7 +61,8 @@ import java.util.Locale
 
 data class ChatMessage(
     val text: String,
-    val fromUser: Boolean
+    val fromUser: Boolean,
+    val pinned: Boolean = false
 )
 
 private fun String.toSafeChatHtml(): String {
@@ -315,7 +316,8 @@ fun AstraScreen(
                         add(
                             ChatMessage(
                                 item.optString("text"),
-                                item.optBoolean("fromUser")
+                                item.optBoolean("fromUser"),
+                                item.optBoolean("pinned", false)
                             )
                         )
                     }
@@ -334,13 +336,14 @@ fun AstraScreen(
         }
     }
 
-    LaunchedEffect(messages.size) {
+    LaunchedEffect(messages.toList()) {
         val history = JSONArray()
         messages.takeLast(300).forEach { message ->
             history.put(
                 JSONObject()
                     .put("text", message.text)
                     .put("fromUser", message.fromUser)
+                    .put("pinned", message.pinned)
             )
         }
         preferences.edit().putString("chat_history", history.toString()).apply()
@@ -363,6 +366,7 @@ fun AstraScreen(
 
     var showChat by remember { mutableStateOf(false) }
     var chatSearchQuery by remember { mutableStateOf("") }
+    var showClearChatConfirmation by remember { mutableStateOf(false) }
     var voiceEnabled by remember { mutableStateOf(false) }
     var conversationActive by remember { mutableStateOf(false) }
     var voiceStatus by remember { mutableStateOf("Voice is off") }
@@ -644,6 +648,27 @@ fun AstraScreen(
             }
         }
     )
+
+    if (showClearChatConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showClearChatConfirmation = false },
+            title = { Text("Clear chat history?") },
+            text = { Text("This removes unpinned messages from this device. Pinned messages will be kept. This cannot be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val savedMessages = messages.filter { it.pinned }
+                    messages.clear()
+                    messages.addAll(savedMessages)
+                    chatSearchQuery = ""
+                    showClearChatConfirmation = false
+                    voiceStatus = "Unpinned chat messages cleared. Pinned messages kept."
+                }) { Text("Clear unpinned") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearChatConfirmation = false }) { Text("Cancel") }
+            }
+        )
+    }
 
     MaterialTheme(
         colorScheme = darkColorScheme(
@@ -992,6 +1017,13 @@ fun AstraScreen(
                                 )
 
                                 TextButton(
+                                    onClick = { showClearChatConfirmation = true },
+                                    enabled = messages.any { !it.pinned }
+                                ) {
+                                    Text("Clear")
+                                }
+
+                                TextButton(
                                     onClick = {
                                         downloadChatLauncher.launch("ASTRA-chat.txt")
                                     }
@@ -1079,8 +1111,18 @@ fun AstraScreen(
 
                                                 Row(
                                                     modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.End
+                                                    horizontalArrangement = Arrangement.End,
+                                                    verticalAlignment = Alignment.CenterVertically
                                                 ) {
+                                                    TextButton(
+                                                        onClick = {
+                                                            val index = messages.indexOf(message)
+                                                            if (index >= 0) messages[index] = message.copy(pinned = !message.pinned)
+                                                        },
+                                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                                    ) {
+                                                        Text(if (message.pinned) "★ Pinned" else "☆ Pin", color = if (message.pinned) AstraBlue else Color.LightGray)
+                                                    }
                                                     IconButton(
                                                         onClick = {
                                                             copyToClipboard(
