@@ -64,8 +64,26 @@ fun AstraPhotoAvatar(
         animationSpec = tween(durationMillis = 85),
         label = "natural-blink"
     )
+    // Some Android TTS engines do not emit onRangeStart callbacks.
+    // In that case, keep the portrait visibly talking instead of freezing
+    // at the initial mouth-open value supplied by MainActivity.
+    val fallbackSpeechPulse by rememberInfiniteTransition(label = "speech-fallback")
+        .animateFloat(
+            initialValue = 0.16f,
+            targetValue = 0.62f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(210),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "speech-fallback-mouth"
+        )
+    val mouthTarget = when {
+        !speaking -> 0f
+        mouthOpen in 0.24f..0.26f -> fallbackSpeechPulse
+        else -> mouthOpen.coerceIn(0f, 1f)
+    }
     val animatedMouthOpen by animateFloatAsState(
-        targetValue = if (speaking) mouthOpen.coerceIn(0f, 1f) else 0f,
+        targetValue = mouthTarget,
         animationSpec = tween(durationMillis = 75),
         label = "speech-mouth-easing"
     )
