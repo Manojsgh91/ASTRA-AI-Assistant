@@ -35,6 +35,7 @@ import kotlin.math.min
 @Composable
 fun AstraPhotoAvatar(
     speaking: Boolean,
+    mouthOpen: Float,
     refreshKey: Int,
     expression: AstraExpression = AstraExpression.IDLE,
     modifier: Modifier = Modifier
@@ -66,15 +67,6 @@ fun AstraPhotoAvatar(
     }
 
     val transition = rememberInfiniteTransition(label = "astra-expression-motion")
-    val mouthPulse by transition.animateFloat(
-        initialValue = 0.06f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(155),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "tts-mouth-motion"
-    )
     val gaze by transition.animateFloat(
         initialValue = -1f,
         targetValue = 1f,
@@ -168,7 +160,7 @@ fun AstraPhotoAvatar(
                     val mouthWidth = imageWidth * 0.034f
                     val expressionScale = if (expression == AstraExpression.HAPPY) 1.12f else 1f
                     val mouthHeight = imageHeight *
-                        (0.0035f + 0.014f * mouthPulse) * expressionScale
+                        (0.0025f + 0.017f * mouthOpen.coerceIn(0f, 1f)) * expressionScale
                     drawOval(
                         color = Color(0xFF7D2945),
                         topLeft = Offset(
