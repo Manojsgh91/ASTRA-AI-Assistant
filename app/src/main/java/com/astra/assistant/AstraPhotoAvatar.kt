@@ -1,19 +1,27 @@
 package com.astra.assistant
 
 import android.graphics.BitmapFactory
+import android.net.Uri
+import android.widget.VideoView
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
 import java.io.File
 
 /**
- * Displays the user's original ASTRA portrait without overlays or animation.
- * The source image is left untouched: no eye, mouth, gaze, or expression drawing.
+ * Shows ASTRA's original portrait while idle and the uploaded HeyGen clip
+ * while Android TTS is speaking. The clip is muted so Android TTS remains
+ * ASTRA's only voice. If video playback fails, the original portrait remains.
  */
 @Composable
 fun AstraPhotoAvatar(
@@ -39,10 +47,57 @@ fun AstraPhotoAvatar(
             ?: BitmapFactory.decodeResource(context.resources, R.drawable.astra_avatar)
     }
 
-    Image(
-        bitmap = bitmap.asImageBitmap(),
-        contentDescription = "ASTRA original portrait",
-        modifier = modifier.fillMaxSize(),
-        contentScale = ContentScale.Fit
-    )
+    // This state is read by the media prepared callback, which may run after
+    // Compose has already changed the speaking state.
+    val shouldPlay = remember { mutableStateOf(speaking) }
+    val videoFailed = remember { mutableStateOf(false) }
+    val videoView = remember(context) {
+        VideoView(context).apply {
+            setVideoURI(Uri.parse("file:///android_asset/astra_talking.mp4"))
+            setOnPreparedListener { player ->
+                player.setVolume(0f, 0f)
+                player.isLooping = true
+                if (shouldPlay.value) start()
+            }
+            setOnErrorListener { _, _, _ ->
+                videoFailed.value = true
+                true
+            }
+        }
+    }
+
+    DisposableEffect(videoView) {
+        onDispose {
+            videoView.stopPlayback()
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription = "ASTRA original portrait",
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Fit
+        )
+
+        AndroidView(
+            factory = { videoView },
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    alpha = if (speaking && !videoFailed.value) 1f else 0f
+                },
+            update = { view ->
+                shouldPlay.value = speaking
+                if (speaking && !videoFailed.value) {
+                    // VideoView remembers the start request until preparation
+                    // finishes, so the clip also works on the first reply.
+                    view.start()
+                } else {
+                    view.pause()
+                    view.seekTo(0)
+                }
+            }
+        )
+    }
 }
