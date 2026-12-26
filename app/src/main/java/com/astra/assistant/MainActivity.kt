@@ -362,6 +362,7 @@ fun AstraScreen(
     }
 
     var showChat by remember { mutableStateOf(false) }
+    var chatSearchQuery by remember { mutableStateOf("") }
     var voiceEnabled by remember { mutableStateOf(false) }
     var conversationActive by remember { mutableStateOf(false) }
     var voiceStatus by remember { mutableStateOf("Voice is off") }
@@ -1005,13 +1006,36 @@ fun AstraScreen(
                                 }
                             }
 
+                            OutlinedTextField(
+                                value = chatSearchQuery,
+                                onValueChange = { chatSearchQuery = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                placeholder = { Text("Search conversation...") }
+                            )
+
+                            val visibleMessages = messages.filter { message ->
+                                chatSearchQuery.isBlank() ||
+                                    message.text.contains(chatSearchQuery, ignoreCase = true)
+                            }
+
+                            Text(
+                                if (chatSearchQuery.isBlank()) {
+                                    "${messages.size} messages"
+                                } else {
+                                    "${visibleMessages.size} matching messages"
+                                },
+                                color = Color.LightGray,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+
                             LazyColumn(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                itemsIndexed(messages) { _, message ->
+                                itemsIndexed(visibleMessages) { _, message ->
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement =
@@ -1079,7 +1103,16 @@ fun AstraScreen(
                                     }
                                 }
 
-                                if (busy) {
+                                if (visibleMessages.isEmpty() && chatSearchQuery.isNotBlank()) {
+                                    item {
+                                        Text(
+                                            "No matching messages found.",
+                                            color = Color.LightGray
+                                        )
+                                    }
+                                }
+
+                                if (busy && chatSearchQuery.isBlank()) {
                                     item {
                                         Text(
                                             "ASTRA is thinking...",
