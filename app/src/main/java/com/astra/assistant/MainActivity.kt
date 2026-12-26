@@ -98,6 +98,9 @@ class MainActivity : ComponentActivity(),
                     override fun onDone(utteranceId: String?) {
                         runOnUiThread { isSpeaking.value = false }
                     }
+                    override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                        runOnUiThread { isSpeaking.value = false }
+                    }
                     @Deprecated("Deprecated in Java")
                     override fun onError(utteranceId: String?) {
                         runOnUiThread { isSpeaking.value = false }
@@ -264,15 +267,6 @@ fun AstraScreen(speak: (String) -> Unit, isSpeaking: State<Boolean>) {
         }
     }
 
-    LaunchedEffect(avatarExpression) {
-        if (avatarExpression == AstraExpression.SPEAKING) {
-            delay(5000)
-            if (avatarExpression == AstraExpression.SPEAKING) {
-                avatarExpression = AstraExpression.IDLE
-            }
-        }
-    }
-
     val modelPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
@@ -436,18 +430,8 @@ fun AstraScreen(speak: (String) -> Unit, isSpeaking: State<Boolean>) {
 
                 messages.add(ChatMessage(answer, false))
                 avatarExpression = AstraExpression.SPEAKING
-                speak(answer)
-
-                delay(
-                    (answer.length * 45L).coerceIn(
-                        5000L,
-                        20000L
-                    )
-                )
-
-                if (avatarExpression == AstraExpression.SPEAKING) {
-                    avatarExpression = AstraExpression.IDLE
-                }
+                // The avatar mouth follows the real Android TTS callbacks.
+                // Do not estimate speech duration from character count.
             } catch (error: Exception) {
                 avatarExpression = AstraExpression.CONCERNED
 
