@@ -25,6 +25,7 @@ fun LipSyncVideoAvatar(
             setVideoPath(video.absolutePath)
             setOnPreparedListener { media ->
                 media.isLooping = false
+                media.setVideoScalingMode(android.media.MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING)
                 media.setVolume(1f, 1f)
                 start()
             }
@@ -39,6 +40,7 @@ fun LipSyncVideoAvatar(
         onDispose { player.stopPlayback() }
     }
     Box(modifier = modifier.fillMaxSize()) {
+        AgentStudioBackground(isAstra = path.contains("astra", ignoreCase = true))
         AndroidView(factory = { player }, modifier = Modifier.fillMaxSize())
     }
 }
