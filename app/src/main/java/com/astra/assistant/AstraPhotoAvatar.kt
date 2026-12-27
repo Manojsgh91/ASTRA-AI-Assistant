@@ -62,6 +62,7 @@ fun AstraPhotoAvatar(
             setVideoPath(videoFile.absolutePath)
             setOnPreparedListener { player ->
                 player.setVolume(0f, 0f)
+                player.setVideoScalingMode(android.media.MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING)
                 player.isLooping = true
                 if (shouldPlay.value) start() else {
                     pause()
@@ -82,6 +83,7 @@ fun AstraPhotoAvatar(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
+        AgentStudioBackground(isAstra = true)
         Image(
             bitmap = bitmap.asImageBitmap(),
             contentDescription = "ASTRA original portrait",
