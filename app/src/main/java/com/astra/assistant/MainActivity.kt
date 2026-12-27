@@ -5,6 +5,7 @@ import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.text.Html
 import android.text.method.LinkMovementMethod
@@ -1083,8 +1084,34 @@ fun AstraScreen(
                     Text(if (copyingModel || initializing) "Loading local model..." else "Add / Change local AI model")
                 }
                 Spacer(Modifier.height(20.dp))
+                Text("OPEN YOUR PHONE APPS", color = AstraBlue, style = MaterialTheme.typography.titleMedium)
+                Text("Choose an installed app to open it. Android still controls protected screens and actions; ASTRA cannot silently read or operate other apps.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                val launchableApps = remember(context) {
+                    val launcherQuery = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                    context.packageManager.queryIntentActivities(launcherQuery, 0)
+                        .filter { it.activityInfo.packageName != context.packageName }
+                        .distinctBy { it.activityInfo.packageName }
+                        .sortedBy { it.loadLabel(context.packageManager).toString().lowercase(Locale.UK) }
+                }
+                if (launchableApps.isEmpty()) {
+                    Text("No launchable apps were found. Check Android app visibility settings.", color = Color.LightGray)
+                } else {
+                    launchableApps.forEach { app ->
+                        val appLabel = app.loadLabel(context.packageManager).toString()
+                        OutlinedButton(
+                            onClick = {
+                                val launchIntent = context.packageManager.getLaunchIntentForPackage(app.activityInfo.packageName)
+                                if (launchIntent != null) runCatching { context.startActivity(launchIntent) }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Open $appLabel")
+                        }
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
                 Text("PLUGINS & INTEGRATIONS", color = AstraBlue, style = MaterialTheme.typography.titleMedium)
-                Text("Connector permissions and integrations will be managed here. No external plugin is active in this build yet; each service must be connected and authorised before ASTRA can access it.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                Text("Plugin framework is the next stage. External services must use official APIs, free-tier limits and explicit sign-in/permission; no third-party plugin is active yet.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(20.dp))
                 Text("YOUTUBE AI CREATOR", color = AstraBlue, style = MaterialTheme.typography.titleMedium)
                 Text("YouTube AI Creator uses its own YOUTUBE_CREATOR_TOKEN with the central ASTRA gateway. Keep that credential on the Creator backend, never in this Android app or a public repository.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
