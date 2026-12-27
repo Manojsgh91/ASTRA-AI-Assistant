@@ -1,5 +1,6 @@
 /**
  * ASTRA central AI gateway.
+ * Build marker: template-literal syntax verified for Cloudflare deployment.
  * Provider credentials stay in Worker secrets. Only explicitly enabled free
  * routes are eligible; paid models are never a fallback.
  *
