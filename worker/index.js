@@ -94,17 +94,17 @@ async function invoke(route, messages, env) {
   if (!key) throw new Error("Provider secret is not configured");
   const upstream = await fetch(route.baseUrl, {
     method: "POST",
-    headers: { authorization: \`Bearer \${key}\`, "content-type": "application/json" },
+    headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
     body: JSON.stringify({ model: route.model, messages, temperature: 0.7, stream: false }),
     signal: AbortSignal.timeout(45000)
   });
   const raw = await upstream.text();
-  if (!upstream.ok) throw new Error(\`HTTP \${upstream.status}: \${raw.slice(0, 300)}\`);
+  if (!upstream.ok) throw new Error(`HTTP ${upstream.status}: ${raw.slice(0, 300)}`);
   const data = JSON.parse(raw);
   const text = data?.choices?.[0]?.message?.content;
   if (typeof text !== "string" || !text.trim()) throw new Error("Empty provider response");
   return {
-    id: data.id || \`astra-\${crypto.randomUUID()}\`,
+    id: data.id || `astra-${crypto.randomUUID()}`,
     object: "chat.completion",
     created: data.created || Math.floor(Date.now() / 1000),
     model: data.model || route.model,
@@ -171,7 +171,7 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: {
       "access-control-allow-origin": origin || "null",
       "access-control-allow-methods": "GET, POST, OPTIONS",
-      "access-control-allow-headers": "Authorization, Content-Type",
+      "access-control-allow-headers": "Authorization, Content-Type, X-ASTRA-Client-App",
       "access-control-max-age": "86400",
       "vary": "Origin"
     }});
@@ -214,7 +214,7 @@ export default {
         }
         return reply(result, 200, origin);
       } catch (e) {
-        errors.push(\`\${route.name || "provider"}: \${e.message}\`);
+        errors.push(`${route.name || "provider"}: ${e.message}`);
       }
     }
     if (auth.key && env.DB) {
