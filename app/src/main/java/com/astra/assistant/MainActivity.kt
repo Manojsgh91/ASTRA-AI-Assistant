@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
@@ -539,7 +540,8 @@ fun AstraScreen(
         mutableStateOf(false)
     }
 
-    var showChat by remember { mutableStateOf(true) }
+    var showChat by remember { mutableStateOf(false) }
+    var menuExpanded by remember { mutableStateOf(false) }
     var chatSearchQuery by remember { mutableStateOf("") }
     var showClearChatConfirmation by remember { mutableStateOf(false) }
     var showConversationPicker by remember { mutableStateOf(false) }
@@ -1221,48 +1223,63 @@ fun AstraScreen(
                     }
                 }
 
-                // TOP CONTROLS
-                if (!showChat) Row(
+                // Keep both AI agents as the default full-screen view.
+                // Conversation and management actions are available from one top-right menu.
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.TopCenter)
-                        .background(Color(0xCC080E1A))
-                        .padding(
-                            horizontal = 12.dp,
-                            vertical = 8.dp
-                        ),
-                    verticalAlignment = Alignment.CenterVertically
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(top = 6.dp, end = 8.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            "ASTRA",
-                            color = AstraBlue,
-                            style = MaterialTheme.typography.headlineMedium
-                        )
-                        Text(
-                            "YOUR PERSONAL AI COMPANION",
-                            color = Color.LightGray,
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
-
                     IconButton(
-                        onClick = { showChat = !showChat }
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.background(Color(0xCC080E1A), CircleShape)
                     ) {
-                        Icon(
-                            Icons.Default.Chat,
-                            contentDescription = "Chat",
-                            tint = Color.White
-                        )
+                        Icon(Icons.Default.MoreVert, contentDescription = "Open menu", tint = Color.White)
                     }
-
-                    IconButton(
-                        onClick = { onlineSettingsOpen = true }
-                    ) {
-                        Icon(
-                            Icons.Default.Settings,
-                            contentDescription = "Settings",
-                            tint = Color.White
+                    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                        DropdownMenuItem(
+                            text = { Text(if (showChat) "Close conversation chat" else "Open conversation chat") },
+                            onClick = { showChat = !showChat; menuExpanded = false },
+                            leadingIcon = { Icon(Icons.Default.Chat, contentDescription = null) }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("All conversations") },
+                            onClick = { showConversationPicker = true; menuExpanded = false }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("New conversation") },
+                            onClick = { createConversation(); menuExpanded = false }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Rename conversation") },
+                            onClick = {
+                                conversationTitleInput = conversations.firstOrNull { it.id == activeConversationId }?.title ?: ""
+                                showRenameConversation = true
+                                menuExpanded = false
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Delete conversation") },
+                            onClick = { showDeleteConversationConfirmation = true; menuExpanded = false }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Clear conversation") },
+                            enabled = messages.any { !it.pinned },
+                            onClick = { showClearChatConfirmation = true; menuExpanded = false }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Download conversation") },
+                            onClick = {
+                                downloadChatLauncher.launch(((conversations.firstOrNull { it.id == activeConversationId }?.title ?: "ASTRA-chat")
+                                    .replace(Regex("[^A-Za-z0-9._-]"), "_").take(40) + ".txt"))
+                                menuExpanded = false
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Settings") },
+                            onClick = { onlineSettingsOpen = true; menuExpanded = false },
+                            leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) }
                         )
                     }
                 }
@@ -1329,7 +1346,7 @@ fun AstraScreen(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .fillMaxHeight(),
+                            .fillMaxHeight(0.72f),
                         color = Color(0xF20B1422),
                         shape = RoundedCornerShape(
                             topStart = 22.dp,
@@ -1359,42 +1376,8 @@ fun AstraScreen(
                                     )
                                 }
 
-                                TextButton(onClick = { showConversationPicker = true }) {
-                                    Text("Chats")
-                                }
-                                TextButton(onClick = { createConversation() }) {
-                                    Text("New")
-                                }
-                                TextButton(onClick = {
-                                    conversationTitleInput = conversations.firstOrNull { it.id == activeConversationId }?.title ?: ""
-                                    showRenameConversation = true
-                                }) {
-                                    Text("Rename")
-                                }
-                                TextButton(onClick = { showDeleteConversationConfirmation = true }) {
-                                    Text("Delete")
-                                }
-
-                                TextButton(
-                                    onClick = { showClearChatConfirmation = true },
-                                    enabled = messages.any { !it.pinned }
-                                ) {
-                                    Text("Clear")
-                                }
-
-                                TextButton(
-                                    onClick = {
-                                        downloadChatLauncher.launch(((conversations.firstOrNull { it.id == activeConversationId }?.title ?: "ASTRA-chat")
-                                            .replace(Regex("[^A-Za-z0-9._-]"), "_").take(40) + ".txt"))
-                                    }
-                                ) {
-                                    Text("Download")
-                                }
-
-                                TextButton(
-                                    onClick = { showChat = false }
-                                ) {
-                                    Text("Close")
+                                IconButton(onClick = { showChat = false }) {
+                                    Icon(Icons.Default.ArrowBack, contentDescription = "Back to AI agents", tint = Color.White)
                                 }
                             }
 
