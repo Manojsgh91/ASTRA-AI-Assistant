@@ -9,4 +9,4 @@ database_id = "b8a3654b-47c2-4c01-9fa6-3cc3f4f6718d"
 
 [vars]
 ALLOWED_ORIGINS = "https://youtube-ai-creator.manojsgh91.workers.dev"
-FREE_PROVIDERS_JSON = '[{"name":"Groq Free","enabled":true,"free":true,"baseUrl":"https://api.groq.com/openai/v1/chat/completions","keyBinding":"GROQ_API_KEY","model":"openai/gpt-oss-120b"}]'
+FREE_PROVIDERS_JSON = '[{"name":"Google Gemini Free","enabled":true,"free":true,"baseUrl":"https://generativelanguage.googleapis.com/v1beta/openai/chat/completions","keyBinding":"GEMINI_API_KEY","model":"gemini-3.8-flash"}]'
