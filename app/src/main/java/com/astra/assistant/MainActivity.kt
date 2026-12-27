@@ -85,10 +85,10 @@ data class ChatConversation(
 
 private fun resolveAddressedAssistant(message: String): Pair<String, String> {
     val astra = Regex("^\\s*astra\\b[,:]?\\s*", RegexOption.IGNORE_CASE)
-    val manoj = Regex("^\\s*manoj\\b[,:]?\\s*", RegexOption.IGNORE_CASE)
+    val nova = Regex("^\\s*nova\\b[,:]?\\s*", RegexOption.IGNORE_CASE)
     return when {
         astra.containsMatchIn(message) -> "ASTRA" to message.replaceFirst(astra, "").ifBlank { "Hello, ASTRA." }
-        manoj.containsMatchIn(message) -> "NOVA" to message.replaceFirst(manoj, "").ifBlank { "Hello, NOVA." }
+        nova.containsMatchIn(message) -> "NOVA" to message.replaceFirst(nova, "").ifBlank { "Hello, NOVA." }
         else -> "ASTRA" to message
     }
 }
@@ -797,7 +797,7 @@ fun AstraScreen(
     fun sendMessage(questionText: String? = null) {
         val rawQuestion = (questionText ?: input).trim()
         val question = rawQuestion.replace(
-            Regex("^\\s*(astra|nova|manoj)[,:]?\\s*", RegexOption.IGNORE_CASE),
+            Regex("^\\s*(astra|nova)[,:]?\\s*", RegexOption.IGNORE_CASE),
             ""
         ).ifBlank { rawQuestion }
 
