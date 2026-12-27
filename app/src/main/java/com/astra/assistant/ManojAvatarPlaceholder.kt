@@ -2,7 +2,6 @@ package com.astra.assistant
 
 import android.net.Uri
 import android.widget.VideoView
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -11,8 +10,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.viewinterop.AndroidView
 import java.io.File
@@ -41,6 +38,7 @@ fun ManojAvatarPlaceholder(
             setVideoPath(videoFile.absolutePath)
             setOnPreparedListener { player ->
                 player.setVolume(0f, 0f)
+                player.setVideoScalingMode(android.media.MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING)
                 player.isLooping = true
                 if (shouldPlay.value) start() else {
                     pause()
@@ -59,14 +57,10 @@ fun ManojAvatarPlaceholder(
     }
 
     Box(
-        modifier = modifier
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(Color(0xFF10172B), Color(0xFF080E1A))
-                )
-            ),
+        modifier = modifier,
         contentAlignment = Alignment.Center
     ) {
+        AgentStudioBackground(isAstra = false)
         AndroidView(
             factory = { videoView },
             modifier = Modifier.fillMaxSize().then(
