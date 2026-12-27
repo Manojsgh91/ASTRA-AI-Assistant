@@ -84,6 +84,29 @@ function validateMessages(messages) {
   });
 }
 
+async function fetchWithRetry(url, options, maxAttempts = 3) {
+  let lastError;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const response = await fetch(url, options);
+      if (response.ok || ![429, 500, 502, 503, 504].includes(response.status) || attempt === maxAttempts) {
+        return { response, attempts: attempt };
+      }
+      const retryAfter = Number(response.headers.get("Retry-After"));
+      const delayMs = Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 2000) : 500 * attempt;
+      try { await response.body?.cancel(); } catch {}
+      await new Promise(resolve => setTimeout(resolve, delayMs));
+    } catch (error) {
+      lastError = error;
+      const retryable = error?.name === "TimeoutError" || error?.name === "AbortError" || error instanceof TypeError;
+      if (!retryable || attempt === maxAttempts) throw error;
+      await new Promise(resolve => setTimeout(resolve, 500 * attempt));
+    }
+  }
+  if (lastError) throw lastError;
+  throw new Error("Provider retry loop ended unexpectedly");
+}
+
 async function invoke(route, messages, env) {
   if (route.enabled !== true || route.free !== true) {
     throw new Error("Only explicitly enabled free routes are permitted");
@@ -109,12 +132,12 @@ async function invoke(route, messages, env) {
       ...(systemText ? { systemInstruction: { parts: [{ text: systemText }] } } : {}),
       generationConfig: { temperature: 0.7 }
     };
-    const upstream = await fetch(route.baseUrl, {
+    const { response: upstream } = await fetchWithRetry(route.baseUrl, {
       method: "POST",
       headers: { "x-goog-api-key": key, "content-type": "application/json" },
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(60000)
-    });
+    }, 3);
     const raw = await upstream.text();
     if (!upstream.ok) throw new Error(`HTTP ${upstream.status}: ${raw.slice(0, 300)}`);
     data = JSON.parse(raw);
@@ -140,12 +163,12 @@ async function invoke(route, messages, env) {
       }
     };
   } else {
-    const upstream = await fetch(route.baseUrl, {
+    const { response: upstream } = await fetchWithRetry(route.baseUrl, {
       method: "POST",
       headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
       body: JSON.stringify({ model: route.model, messages, temperature: 0.7, stream: false }),
       signal: AbortSignal.timeout(45000)
-    });
+    }, 3);
     const raw = await upstream.text();
     if (!upstream.ok) throw new Error(`HTTP ${upstream.status}: ${raw.slice(0, 300)}`);
     data = JSON.parse(raw);
@@ -255,15 +278,15 @@ async function adminKeys(request, env, path) {
         }, 502);
       }
 
-      const generationResponse = await fetch(route.baseUrl, {
+      const { response: generationResponse, attempts: generationAttempts } = await fetchWithRetry(route.baseUrl, {
         method: "POST",
         headers: { "x-goog-api-key": env[route.keyBinding], "content-type": "application/json" },
         body: JSON.stringify({
           contents: [{ role: "user", parts: [{ text: "Reply with exactly: ASTRA_WORKER_GEMINI_OK" }] }],
           generationConfig: { maxOutputTokens: 32, temperature: 0 }
         }),
-        signal: AbortSignal.timeout(timeoutMs)
-      });
+        signal: AbortSignal.timeout(20000)
+      }, 3);
       const generationRaw = await generationResponse.text();
       let generationData = {};
       try { generationData = JSON.parse(generationRaw); } catch {}
@@ -277,6 +300,7 @@ async function adminKeys(request, env, path) {
         modelFound: true,
         generationHttpStatus: generationResponse.status,
         generated: Boolean(generatedText.trim()),
+        generationAttempts,
         responsePreview: generatedText.slice(0, 120) || undefined,
         providerDetail: generationResponse.ok ? undefined : generationRaw.slice(0, 500),
         durationMs: Date.now() - started,
