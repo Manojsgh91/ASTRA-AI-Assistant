@@ -812,6 +812,15 @@ fun AstraScreen(
 
         messages.add(ChatMessage(rawQuestion, true))
         input = ""
+
+        // Run explicit, enabled local plugins before invoking the AI gateway.
+        val pluginResponse = AstraPluginRegistry.handleUserCommand(context, question)
+        if (pluginResponse != null) {
+            messages.add(ChatMessage(pluginResponse, false, speaker = "ASTRA"))
+            showChat = true
+            return
+        }
+
         busy = true
         avatarExpression = AstraExpression.THINKING
 
@@ -1111,7 +1120,23 @@ fun AstraScreen(
                 }
                 Spacer(Modifier.height(20.dp))
                 Text("PLUGINS & INTEGRATIONS", color = AstraBlue, style = MaterialTheme.typography.titleMedium)
-                Text("Plugin framework is the next stage. External services must use official APIs, free-tier limits and explicit sign-in/permission; no third-party plugin is active yet.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                Text("Manage built-in integrations. Each plugin can be switched off independently. External account connections will be added only through official APIs and explicit permission.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                AstraPluginRegistry.builtIns.forEach { plugin ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(plugin.name, color = Color.White, style = MaterialTheme.typography.titleSmall)
+                            Text(plugin.description, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(
+                            checked = AstraPluginRegistry.isEnabled(context, plugin.id),
+                            onCheckedChange = { AstraPluginRegistry.setEnabled(context, plugin.id, it) }
+                        )
+                    }
+                }
+                Text("Try: \"Open WhatsApp\" or \"Search the web for UK bus simulator assets\". ASTRA will ask Android to open the selected app or browser; it will not read private app content.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(20.dp))
                 Text("YOUTUBE AI CREATOR", color = AstraBlue, style = MaterialTheme.typography.titleMedium)
                 Text("YouTube AI Creator uses its own YOUTUBE_CREATOR_TOKEN with the central ASTRA gateway. Keep that credential on the Creator backend, never in this Android app or a public repository.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
