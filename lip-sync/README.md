@@ -1,16 +1,16 @@
 # ASTRA character-aware audio lip-sync
 
-This module adds an audio-driven lip-sync service for ASTRA and MANOJ. It uses
+This module adds an audio-driven lip-sync service for ASTRA and NOVA. It uses
 the original videos already stored in the Android app and selects the source
 video from a strict speaker allow-list:
 
 | Speaker header | Fixed source video |
 | --- | --- |
 | `ASTRA` | `app/src/main/assets/astra_talking.mp4` |
-| `MANOJ` | `app/src/main/assets/Manoj.mp4` |
+| `NOVA` | `app/src/main/assets/Manoj.mp4` |
 
 The caller uploads only speech audio. It cannot upload or substitute a face
-video, so a MANOJ speech request cannot accidentally animate ASTRA's source
+video, so a NOVA speech request cannot accidentally animate ASTRA's source
 clip (or the reverse). MuseTalk generates a new MP4 with the uploaded speech
 audio muxed into the result.
 
@@ -80,13 +80,13 @@ curl -X POST http://localhost:8765/v1/lipsync \
   --output astra_lipsynced.mp4
 ```
 
-Generate MANOJ by changing only the speaker header:
+Generate NOVA by changing only the speaker header:
 ```bash
 curl -X POST http://localhost:8765/v1/lipsync \
   -H "Authorization: Bearer $ASTRA_LIPSYNC_TOKEN" \
   -H "X-ASTRA-Speaker: MANOJ" \
   -F "audio=@speech.wav" \
-  --output manoj_lipsynced.mp4
+  --output nova_lipsynced.mp4
 ```
 
 The API returns MP4 video with the supplied audio. The source face video is
