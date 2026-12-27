@@ -425,7 +425,9 @@ fun AstraScreen(
 
     val conversations = remember {
         mutableStateListOf<ChatConversation>().apply {
-            val savedConversations = preferences.getString("chat_conversations", null)
+            val savedConversations = runCatching {
+                AstraSecureVault.get(context, "chat_conversations", "chat_conversations")
+            }.getOrNull()
             if (!savedConversations.isNullOrBlank()) {
                 try {
                     val stored = JSONArray(savedConversations)
@@ -512,24 +514,24 @@ fun AstraScreen(
                 .put("title", conversation.title)
                 .put("messages", entries))
         }
-        preferences.edit()
-            .putString("chat_conversations", stored.toString())
-            .putString("chat_history", JSONArray(messages.map { message ->
+        runCatching {
+            AstraSecureVault.put(context, "chat_conversations", stored.toString())
+            AstraSecureVault.put(context, "chat_history", JSONArray(messages.map { message ->
                 JSONObject().put("text", message.text)
                     .put("fromUser", message.fromUser).put("pinned", message.pinned)
                     .put("speaker", message.speaker ?: "")
             }.takeLast(300).toList()).toString())
-            .apply()
+        }.onFailure { voiceStatus = "Secure local save failed: ${it.message ?: "storage error"}" }
     }
 
     var input by remember { mutableStateOf("") }
 
     var gatewayUrl by remember { mutableStateOf(preferences.getString("gateway_url", "") ?: "") }
-    var appToken by remember { mutableStateOf(preferences.getString("app_token", "") ?: "") }
+    var appToken by remember { mutableStateOf(runCatching { AstraSecureVault.get(context, "app_token", "app_token") }.getOrNull() ?: "") }
     var lipSyncUrl by remember { mutableStateOf(preferences.getString("lipsync_url", "") ?: "") }
     var lipSyncToken by remember { mutableStateOf(preferences.getString("lipsync_token", "") ?: "") }
     var memoryEnabled by remember { mutableStateOf(preferences.getBoolean("memory_enabled", true)) }
-    var memoryNotes by remember { mutableStateOf(preferences.getString("memory_notes", "") ?: "") }
+    var memoryNotes by remember { mutableStateOf(runCatching { AstraSecureVault.get(context, "memory_notes", "memory_notes") }.getOrNull() ?: "") }
 
     var onlineEnabled by remember {
         mutableStateOf(
@@ -1079,13 +1081,36 @@ fun AstraScreen(
                 }
 
                 Spacer(Modifier.height(24.dp))
-                Text("MEMORY", color = AstraBlue, style = MaterialTheme.typography.titleMedium)
+                Text("PRIVATE MEMORY & STORAGE", color = AstraBlue, style = MaterialTheme.typography.titleMedium)
+                Text("Conversations, memory notes and the ASTRA app token are encrypted on this phone using an Android Keystore key. The key is held by Android and is not uploaded.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                Text("Cloud sync is not connected yet. Your private memory stays on this device; nothing is silently synced to a server.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = {
+                    runCatching {
+                        AstraSecureVault.delete(context, "chat_conversations")
+                        AstraSecureVault.delete(context, "chat_history")
+                        AstraSecureVault.delete(context, "memory_notes")
+                        AstraSecureVault.delete(context, "app_token")
+                        preferences.edit().remove("chat_conversations").remove("chat_history")
+                            .remove("memory_notes").remove("app_token").apply()
+                        memoryNotes = ""
+                        messages.clear()
+                        conversations.clear()
+                        val fresh = ChatConversation(UUID.randomUUID().toString(), "New chat",
+                            listOf(ChatMessage("Hello. I am ASTRA, your personal AI companion. Speak naturally whenever you are ready.", false)))
+                        conversations.add(fresh)
+                        messages.addAll(fresh.messages)
+                        activeConversationId = fresh.id
+                        voiceStatus = "Private ASTRA data deleted from this device."
+                    }.onFailure { voiceStatus = "Could not delete private data: ${it.message}" }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Delete encrypted private data") }
+                Spacer(Modifier.height(16.dp))
+                Text("MEMORY NOTES", color = AstraBlue, style = MaterialTheme.typography.titleMedium)
                 Text("Notes saved here can guide future ASTRA and NOVA replies. You control what is stored.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                     Text("Use saved memory", color = Color.White)
                     Switch(checked = memoryEnabled, onCheckedChange = { memoryEnabled = it })
                 }
-                OutlinedTextField(value = memoryNotes, onValueChange = { memoryNotes = it }, label = { Text("Your memory notes") }, placeholder = { Text("Preferences, projects and useful details...") }, modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 6)
+                OutlinedTextField(value = memoryNotes, onValueChange = { memoryNotes = it; runCatching { AstraSecureVault.put(context, "memory_notes", it) }.onFailure { voiceStatus = "Secure memory save failed." } }, label = { Text("Your memory notes") }, placeholder = { Text("Preferences, projects and useful details...") }, modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 6)
                 Spacer(Modifier.height(20.dp))
                 Text("AI ENGINE & MODEL", color = AstraBlue, style = MaterialTheme.typography.titleMedium)
                 Text(if (onlineEnabled) "ASTRA Gateway selected. Free providers only; paid models disabled." else modelStatus, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
@@ -1230,7 +1255,7 @@ fun AstraScreen(
                     onClick = {
                         preferences.edit()
                             .putString("gateway_url", gatewayUrl.trim().trimEnd('/'))
-                            .putString("app_token", appToken.trim())
+                            // app token is stored separately in the encrypted Android Keystore vault
                             .putString("lipsync_url", lipSyncUrl.trim().trimEnd('/'))
                             .putString("lipsync_token", lipSyncToken.trim())
                             .putBoolean("memory_enabled", memoryEnabled)
