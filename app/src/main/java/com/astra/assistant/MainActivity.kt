@@ -806,20 +806,20 @@ fun AstraScreen(
         if (question.isEmpty() || busy) return
         showChat = true
 
-        if (onlineEnabled && (gatewayUrl.isBlank() || appToken.isBlank())) {
-            val problem = "Please configure the ASTRA gateway URL and Android app token in settings first."
-            messages.add(ChatMessage(problem, false))
-            return
-        }
-
         messages.add(ChatMessage(rawQuestion, true))
         input = ""
 
-        // Run explicit, enabled local plugins before invoking the AI gateway.
+        // Local phone actions must work even when the optional cloud gateway is unavailable.
         val pluginResponse = AstraPluginRegistry.handleUserCommand(context, question)
         if (pluginResponse != null) {
             messages.add(ChatMessage(pluginResponse, false, speaker = "ASTRA"))
             showChat = true
+            return
+        }
+
+        if (onlineEnabled && (gatewayUrl.isBlank() || appToken.isBlank())) {
+            val problem = "Please configure the ASTRA gateway URL and Android app token in settings first."
+            messages.add(ChatMessage(problem, false))
             return
         }
 
@@ -1124,6 +1124,12 @@ fun AstraScreen(
                     val launcherQuery = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                     context.packageManager.queryIntentActivities(launcherQuery, 0)
                         .filter { it.activityInfo.packageName != context.packageName }
+                        .filterNot { app ->
+                            AstraPluginRegistry.isBlockedApp(
+                                app.activityInfo.packageName,
+                                app.loadLabel(context.packageManager).toString()
+                            )
+                        }
                         .distinctBy { it.activityInfo.packageName }
                         .sortedBy { it.loadLabel(context.packageManager).toString().lowercase(Locale.UK) }
                 }
