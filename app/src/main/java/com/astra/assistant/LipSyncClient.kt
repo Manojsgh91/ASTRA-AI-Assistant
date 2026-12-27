@@ -24,7 +24,7 @@ object LipSyncClient {
         audioFile: File,
         cacheDirectory: File
     ): File {
-        require(speaker == "ASTRA" || speaker == "MANOJ") { "Unknown character speaker." }
+        require(speaker == "ASTRA" || speaker == "NOVA") { "Unknown character speaker." }
         require(audioFile.isFile && audioFile.length() > 0L) { "Speech audio file is empty." }
         val base = serviceBaseUrl.trim().trimEnd('/')
         val endpoint = if (base.endsWith("/v1/lipsync")) base else "$base/v1/lipsync"
@@ -43,16 +43,27 @@ object LipSyncClient {
                 val detail = response.body?.string()?.take(1200).orEmpty()
                 throw IllegalStateException("Lip-sync server returned HTTP ${response.code}: $detail")
             }
-            val bytes = response.body?.bytes() ?: throw IllegalStateException("Empty lip-sync response.")
-            require(bytes.size > 1024 && bytes.size > 8 &&
-                bytes.copyOfRange(4, 8).toString(Charsets.US_ASCII) == "ftyp") {
-                "Lip-sync response was not a valid MP4 video."
+            val responseSpeaker = response.header("X-ASTRA-Speaker")?.uppercase()
+            require(responseSpeaker == speaker) {
+                "Lip-sync server returned the wrong character video."
             }
+            val body = response.body ?: throw IllegalStateException("Empty lip-sync response.")
             val output = File(
                 cacheDirectory,
                 "astra_lipsync_${speaker.lowercase()}_${System.currentTimeMillis()}.mp4"
             )
-            output.writeBytes(bytes)
+            body.byteStream().use { input ->
+                output.outputStream().use { target -> input.copyTo(target) }
+            }
+            val validMp4 = output.length() > 1024L && output.inputStream().use { stream ->
+                val header = ByteArray(12)
+                stream.read(header) == 12 &&
+                    header.copyOfRange(4, 8).toString(Charsets.US_ASCII) == "ftyp"
+            }
+            if (!validMp4) {
+                output.delete()
+                throw IllegalStateException("Lip-sync response was not a valid MP4 video.")
+            }
             return output
         }
     }
