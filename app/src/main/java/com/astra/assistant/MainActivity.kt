@@ -81,6 +81,16 @@ data class ChatConversation(
     val messages: List<ChatMessage>
 )
 
+private fun resolveAddressedAssistant(message: String): Pair<String, String> {
+    val astra = Regex("^\\s*astra\\b[,:]?\\s*", RegexOption.IGNORE_CASE)
+    val manoj = Regex("^\\s*manoj\\b[,:]?\\s*", RegexOption.IGNORE_CASE)
+    return when {
+        astra.containsMatchIn(message) -> "ASTRA" to message.replaceFirst(astra, "").ifBlank { "Hello, ASTRA." }
+        manoj.containsMatchIn(message) -> "MANOJ" to message.replaceFirst(manoj, "").ifBlank { "Hello, MANOJ." }
+        else -> "ASTRA" to message
+    }
+}
+
 private fun String.toSafeChatHtml(): String {
     val pattern = Regex("\\[([^\\]]+)]\\((https?://[^\\s)]+)\\)")
     val output = StringBuilder()
@@ -511,7 +521,6 @@ fun AstraScreen(
     }
 
     var input by remember { mutableStateOf("") }
-    var selectedAssistant by remember { mutableStateOf("ASTRA") }
 
     var gatewayUrl by remember { mutableStateOf(preferences.getString("gateway_url", "") ?: "") }
     var appToken by remember { mutableStateOf(preferences.getString("app_token", "") ?: "") }
@@ -786,7 +795,9 @@ fun AstraScreen(
         val question = (questionText ?: input).trim()
 
         if (question.isEmpty() || busy) return
-        val respondingAssistant = selectedAssistant
+        val addressed = resolveAddressedAssistant(question)
+        val respondingAssistant = addressed.first
+        val promptForAssistant = addressed.second
         showChat = true
 
         if (onlineEnabled && (gatewayUrl.isBlank() || appToken.isBlank())) {
@@ -815,8 +826,9 @@ fun AstraScreen(
                             "You are ASTRA, the user's warm, practical and thoughtful personal assistant. Your human founder and developer is Manoj. If asked who founded, created or developed you, answer clearly: Manoj is my founder and developer. Never credit an AI model, provider or company as your founder. You focus on schedule, reminders, personal organisation and carefully permissioned phone assistance. You are an equal partner to MANOJ and may respectfully challenge his ideas when needed. Manoj is the final decision-maker. Do not claim phone access or actions that are not implemented. Do not volunteer technical details, model names, AI engines, providers or backend implementation. Keep answers natural and focused on the user's question. Never invent personal history or facts."
                         }
                         history.put(JSONObject().put("role", "system").put("content", personaPrompt + memoryInstruction))
-                        historyMessages.forEach { message ->
-                            history.put(JSONObject().put("role", if (message.fromUser) "user" else "assistant").put("content", message.text))
+                        historyMessages.forEachIndexed { index, message ->
+                            val content = if (index == historyMessages.lastIndex && message.fromUser) promptForAssistant else message.text
+                            history.put(JSONObject().put("role", if (message.fromUser) "user" else "assistant").put("content", content))
                         }
                         val payload = JSONObject().put("messages", history)
                         val body = payload.toString().toRequestBody("application/json".toMediaType())
@@ -837,7 +849,7 @@ fun AstraScreen(
                             "You are MANOJ, a confident, creative and thoughtful AI companion. Manoj is your human founder and developer; when asked who founded or developed ASTRA or MANOJ, answer that Manoj did. Never credit an AI model or provider as your founder. Focus on conversation, brainstorming, projects and YouTube AI Creator strategy. You are an equal partner to ASTRA, can respectfully disagree, and must leave final decisions to Manoj. Do not claim unavailable capabilities. Do not volunteer model names, AI engines, providers or technical backend details. "
                         } else {
                             "You are ASTRA, a warm, practical personal assistant. Manoj is your human founder and developer; when asked who founded or developed you, answer clearly that Manoj did. Never credit an AI model or provider as your founder. Focus on organisation, reminders and permission-based help. You are an equal partner to MANOJ and may respectfully challenge ideas, but Manoj makes the final decision. Do not claim unavailable capabilities. Do not volunteer model names, AI engines, providers or technical backend details. "
-                        }) + memoryInstruction + "\n\n" + question
+                        }) + memoryInstruction + "\n\n" + promptForAssistant
                     )
                 } else {
                     throw Exception(
@@ -910,19 +922,7 @@ fun AstraScreen(
                 avatarExpression = AstraExpression.IDLE
                 voiceStatus = "Stopped."
             } else if (spoken.isNotBlank()) {
-                val astraCall = Regex("^\\s*astra\\b[,:]?\\s*", RegexOption.IGNORE_CASE)
-                val manojCall = Regex("^\\s*manoj\\b[,:]?\\s*", RegexOption.IGNORE_CASE)
-                val target = when {
-                    astraCall.containsMatchIn(spoken) -> "ASTRA"
-                    manojCall.containsMatchIn(spoken) -> "MANOJ"
-                    else -> selectedAssistant
-                }
-                selectedAssistant = target
-                val request = when (target) {
-                    "ASTRA" -> spoken.replaceFirst(astraCall, "").ifBlank { "Hello, ASTRA." }
-                    else -> spoken.replaceFirst(manojCall, "").ifBlank { "Hello, MANOJ." }
-                }
-                sendMessage(request)
+                sendMessage(spoken)
             }
         }
     )
