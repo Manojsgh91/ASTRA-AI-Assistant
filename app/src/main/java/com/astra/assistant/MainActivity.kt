@@ -823,6 +823,7 @@ fun AstraScreen(
                         val request = Request.Builder()
                             .url(gatewayUrl.trimEnd('/') + "/v1/chat/completions")
                             .addHeader("Authorization", "Bearer $appToken")
+                            .addHeader("X-ASTRA-Client-App", "ASTRA_ANDROID")
                             .post(body)
                             .build()
                         client.newCall(request).execute().use { response ->
