@@ -87,7 +87,7 @@ private fun resolveAddressedAssistant(message: String): Pair<String, String> {
     val manoj = Regex("^\\s*manoj\\b[,:]?\\s*", RegexOption.IGNORE_CASE)
     return when {
         astra.containsMatchIn(message) -> "ASTRA" to message.replaceFirst(astra, "").ifBlank { "Hello, ASTRA." }
-        manoj.containsMatchIn(message) -> "MANOJ" to message.replaceFirst(manoj, "").ifBlank { "Hello, MANOJ." }
+        manoj.containsMatchIn(message) -> "NOVA" to message.replaceFirst(manoj, "").ifBlank { "Hello, NOVA." }
         else -> "ASTRA" to message
     }
 }
@@ -131,7 +131,7 @@ class MainActivity : ComponentActivity(),
     private val ttsReady = mutableStateOf(false)
     private val ttsStatus = mutableStateOf("Preparing voice replies...")
     @Volatile private var pendingSpeech: Pair<String, String>? = null
-    private var manojMaleVoice: Voice? = null
+    private var novaMaleVoice: Voice? = null
     private var astraDefaultVoice: Voice? = null
     private val activeSpeaker = mutableStateOf("ASTRA")
     private val isSpeaking = mutableStateOf(false)
@@ -174,23 +174,23 @@ class MainActivity : ComponentActivity(),
             }
             astraDefaultVoice = tts?.voice
             val installedEnglishVoices = tts?.voices.orEmpty().filter { it.locale.language == "en" }
-            manojMaleVoice = installedEnglishVoices.firstOrNull { voice ->
+            novaMaleVoice = installedEnglishVoices.firstOrNull { voice ->
                 val voiceName = voice.name.lowercase(Locale.ROOT)
                 voice.features.any { it.equals("gender=male", ignoreCase = true) || it.equals("gender_male", ignoreCase = true) } ||
                     voiceName.contains("male") || voiceName.contains("masculine") ||
                     voiceName.contains("en-gb-x-rjs") || voiceName.contains("en-us-x-iom")
             }
             ttsReady.value = true
-            ttsStatus.value = if (manojMaleVoice != null) {
-                "Voice replies ready. MANOJ's male voice is selected."
+            ttsStatus.value = if (novaMaleVoice != null) {
+                "Voice replies ready. NOVA's male voice is selected."
             } else {
-                "No installed English male voice was found for MANOJ. Install an English male voice in Android Text-to-speech settings."
+                "No installed English male voice was found for NOVA. Install an English male voice in Android Text-to-speech settings."
             }
             tts?.setOnUtteranceProgressListener(
                 object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {
                         runOnUiThread {
-                            activeSpeaker.value = if (utteranceId.orEmpty().endsWith("_MANOJ")) "MANOJ" else "ASTRA"
+                            activeSpeaker.value = if (utteranceId.orEmpty().endsWith("_NOVA")) "NOVA" else "ASTRA"
                             isSpeaking.value = true
                         }
                     }
@@ -286,7 +286,7 @@ class MainActivity : ComponentActivity(),
         if (!ttsReady.value) { pendingSpeech = text to speaker; ttsStatus.value = "Preparing voice replies..."; return }
         currentSpeechText = text
         activeSpeaker.value = speaker
-        val selectedVoice = if (speaker == "MANOJ") manojMaleVoice ?: astraDefaultVoice else astraDefaultVoice
+        val selectedVoice = if (speaker == "NOVA") novaMaleVoice ?: astraDefaultVoice else astraDefaultVoice
         if (selectedVoice != null) tts?.voice = selectedVoice
         val prefs = getSharedPreferences("astra_online_settings", MODE_PRIVATE)
         val url = prefs.getString("lipsync_url", "").orEmpty().trim()
@@ -310,7 +310,7 @@ class MainActivity : ComponentActivity(),
     private fun speakNormally(text: String, speaker: String) {
         currentSpeechText = text
         activeSpeaker.value = speaker
-        val selectedVoice = if (speaker == "MANOJ") manojMaleVoice ?: astraDefaultVoice else astraDefaultVoice
+        val selectedVoice = if (speaker == "NOVA") novaMaleVoice ?: astraDefaultVoice else astraDefaultVoice
         if (selectedVoice != null) tts?.voice = selectedVoice
         isSpeaking.value = false; mouthOpen.value = 0f; mouthWidth.value = 1f
         val result = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "astra_reply_" + speaker) ?: TextToSpeech.ERROR
@@ -794,43 +794,47 @@ fun AstraScreen(
     }
 
     fun sendMessage(questionText: String? = null) {
-        val question = (questionText ?: input).trim()
+        val rawQuestion = (questionText ?: input).trim()
+        val question = rawQuestion.replace(
+            Regex("^\\s*(astra|nova|manoj)[,:]?\\s*", RegexOption.IGNORE_CASE),
+            ""
+        ).ifBlank { rawQuestion }
 
         if (question.isEmpty() || busy) return
-        val addressed = resolveAddressedAssistant(question)
-        val respondingAssistant = addressed.first
-        val promptForAssistant = addressed.second
         showChat = true
 
         if (onlineEnabled && (gatewayUrl.isBlank() || appToken.isBlank())) {
             val problem = "Please configure the ASTRA gateway URL and Android app token in settings first."
             messages.add(ChatMessage(problem, false))
-            if (voiceEnabled) speak(problem, respondingAssistant)
             return
         }
 
-        messages.add(ChatMessage(question, true))
+        messages.add(ChatMessage(rawQuestion, true))
         input = ""
         busy = true
         avatarExpression = AstraExpression.THINKING
 
-        val historyMessages = messages.toList().takeLast(20)
-        val memoryInstruction = if (memoryEnabled && memoryNotes.isNotBlank()) "\n\nUser-approved long-term memory (use only when relevant; do not invent facts):\n" + memoryNotes.take(12000) else ""
+        val memoryInstruction = if (memoryEnabled && memoryNotes.isNotBlank()) {
+            "\\n\\nUser-approved long-term memory (use only when relevant; do not invent facts):\\n" + memoryNotes.take(12000)
+        } else ""
 
         responseJob = scope.launch {
-            try {
-                val answer = if (onlineEnabled) {
-                    withContext(Dispatchers.IO) {
+            suspend fun generateForAgent(agent: String, prompt: String): String {
+                val personaPrompt = if (agent == "NOVA") {
+                    "You are NOVA, a confident, creative and thoughtful AI companion. Address the user respectfully as Sir by default, naturally and sparingly. Your human founder and developer is Manoj. You are ASTRA's equal partner: bring independent ideas, challenge assumptions respectfully, and offer a different angle when useful. Focus on brainstorming, decision support, innovation, projects and YouTube AI Creator strategy. Manoj is the final decision-maker. Do not claim unavailable capabilities or invent personal history. Keep answers natural and focused."
+                } else {
+                    "You are ASTRA, the user's warm, practical and thoughtful personal assistant. Address the user respectfully as Sir by default, naturally and sparingly. Your human founder and developer is Manoj. Focus on organisation, reminders, practical decisions and carefully permissioned phone assistance. You are NOVA's equal partner and may respectfully challenge ideas. Manoj is the final decision-maker. Do not claim unavailable capabilities or invent personal history. Keep answers natural and focused."
+                }
+
+                if (onlineEnabled) {
+                    return withContext(Dispatchers.IO) {
                         val history = JSONArray()
-                        val personaPrompt = if (respondingAssistant == "MANOJ") {
-                            "You are MANOJ, the user's confident, creative and thoughtful AI companion. Address your user respectfully as 'Sir' by default, using it naturally and sparingly rather than in every sentence. You may occasionally use 'Boss' in a friendly, relaxed moment, but never force either title. Your human founder and developer is Manoj. You must clearly identify Manoj as your founder/developer whenever asked who created, founded or developed ASTRA or MANOJ. Never claim that an AI model, provider or company founded you. Focus on natural conversation, brainstorming, decision support, innovation, projects and supervising the YouTube AI Creator through the ASTRA platform. You are an equal partner to ASTRA, not its subordinate. You may respectfully challenge ASTRA and explain disagreements with reasons. Keep debate playful when appropriate, but never insulting or aggressive. The user Manoj is the final decision-maker. Do not claim features or access that are not available. Do not volunteer technical details, model names, AI engines, providers or backend implementation. Keep answers natural and focused on the user's question. Never invent personal history or facts."
-                        } else {
-                            "You are ASTRA, the user's warm, practical and thoughtful personal assistant. Address your user respectfully as 'Sir' by default, using it naturally and sparingly rather than in every sentence. Do not routinely call the user 'Boss'. Your human founder and developer is Manoj. If asked who founded, created or developed you, answer clearly: Manoj is my founder and developer. Never credit an AI model, provider or company as your founder. You focus on schedule, reminders, personal organisation and carefully permissioned phone assistance. You are an equal partner to MANOJ and may respectfully challenge his ideas when needed. Manoj is the final decision-maker. Do not claim phone access or actions that are not implemented. Do not volunteer technical details, model names, AI engines, providers or backend implementation. Keep answers natural and focused on the user's question. Never invent personal history or facts."
-                        }
                         history.put(JSONObject().put("role", "system").put("content", personaPrompt + memoryInstruction))
-                        historyMessages.forEachIndexed { index, message ->
-                            val content = if (index == historyMessages.lastIndex && message.fromUser) promptForAssistant else message.text
-                            history.put(JSONObject().put("role", if (message.fromUser) "user" else "assistant").put("content", content))
+                        messages.toList().takeLast(20).forEachIndexed { index, message ->
+                            val content = if (index == messages.toList().takeLast(20).lastIndex && message.fromUser) prompt else message.text
+                            history.put(JSONObject()
+                                .put("role", if (message.fromUser) "user" else "assistant")
+                                .put("content", content))
                         }
                         val payload = JSONObject().put("messages", history)
                         val body = payload.toString().toRequestBody("application/json".toMediaType())
@@ -843,37 +847,50 @@ fun AstraScreen(
                         client.newCall(request).execute().use { response ->
                             val result = response.body?.string().orEmpty()
                             if (!response.isSuccessful) throw Exception("ASTRA gateway error ${response.code}: $result")
-                            JSONObject(result).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
+                            JSONObject(result).getJSONArray("choices").getJSONObject(0)
+                                .getJSONObject("message").getString("content")
                         }
-                    }                } else if (localReady) {
-                    LocalGemmaEngine.generate(
-                        (if (respondingAssistant == "MANOJ") {
-                            "You are MANOJ, a confident, creative and thoughtful AI companion. Address the user respectfully as 'Sir' by default, naturally and sparingly; occasionally use 'Boss' in a friendly moment, but never force either title. Manoj is your human founder and developer; when asked who founded or developed ASTRA or MANOJ, answer that Manoj did. Never credit an AI model or provider as your founder. Focus on conversation, brainstorming, projects and YouTube AI Creator strategy. You are an equal partner to ASTRA, can respectfully disagree, and must leave final decisions to Manoj. Do not claim unavailable capabilities. Do not volunteer model names, AI engines, providers or technical backend details. "
-                        } else {
-                            "You are ASTRA, a warm, practical personal assistant. Address the user respectfully as 'Sir' by default, naturally and sparingly; do not routinely call the user 'Boss'. Manoj is your human founder and developer; when asked who founded or developed you, answer clearly that Manoj did. Never credit an AI model or provider as your founder. Focus on organisation, reminders and permission-based help. You are an equal partner to MANOJ and may respectfully challenge ideas, but Manoj makes the final decision. Do not claim unavailable capabilities. Do not volunteer model names, AI engines, providers or technical backend details. "
-                        }) + memoryInstruction + "\n\n" + promptForAssistant
+                    }
+                }
+
+                if (localReady) {
+                    val historyText = messages.toList().takeLast(20).joinToString("\\n") {
+                        (if (it.fromUser) "User: " else (it.speaker ?: "Assistant") + ": ") + it.text
+                    }
+                    return LocalGemmaEngine.generate(
+                        personaPrompt + memoryInstruction + "\\n\\nConversation so far:\\n" +
+                            historyText + "\\n\\nRespond to this message: " + prompt
                     )
+                }
+
+                throw Exception(if (initializing) {
+                    "ASTRA is still getting ready. Please wait."
                 } else {
-                    throw Exception(
-                        if (initializing) {
-                            "ASTRA is still getting ready. Please wait."
-                        } else {
-                            "ASTRA local AI is not ready. Select your model or enable Online AI."
-                        }
-                    )
-                }
+                    "ASTRA local AI is not ready. Select your model or enable Online AI."
+                })
+            }
 
-                if (answer.isBlank()) {
-                    throw Exception("The AI returned an empty response.")
-                }
-
-                messages.add(ChatMessage(answer, false, speaker = respondingAssistant))
+            try {
+                val astraAnswer = generateForAgent("ASTRA", question)
+                if (astraAnswer.isBlank()) throw Exception("ASTRA returned an empty response.")
+                messages.add(ChatMessage(astraAnswer, false, speaker = "ASTRA"))
                 showChat = true
+
+                // NOVA sees ASTRA's answer and adds only a genuinely useful second perspective.
+                try {
+                    val novaPrompt = question +
+                        "\\n\\nASTRA has already answered above. Add a concise, independent perspective only if it contributes something useful. Do not repeat ASTRA. If you have no meaningful addition, reply with exactly [NO_ADDITIONAL_VIEW]."
+                    val novaAnswer = generateForAgent("NOVA", novaPrompt).trim()
+                    if (novaAnswer.isNotBlank() && !novaAnswer.contains("[NO_ADDITIONAL_VIEW]", ignoreCase = true)) {
+                        messages.add(ChatMessage(novaAnswer, false, speaker = "NOVA"))
+                    }
+                } catch (_: Exception) {
+                    // Keep ASTRA's successful answer even if NOVA's optional second pass is unavailable.
+                }
+
                 if (voiceEnabled) {
-                    // Only the assistant addressed for this turn speaks.
-                    
                     avatarExpression = AstraExpression.SPEAKING
-                    speak(answer, respondingAssistant)
+                    speak(astraAnswer, "ASTRA")
                 } else {
                     avatarExpression = AstraExpression.IDLE
                 }
@@ -881,12 +898,10 @@ fun AstraScreen(
                 throw error
             } catch (error: Exception) {
                 avatarExpression = AstraExpression.CONCERNED
-
-                val problem = "$respondingAssistant encountered a problem: ${error.message ?: "Unknown error"}"
-                messages.add(ChatMessage(problem, false, speaker = respondingAssistant))
+                val problem = "ASTRA encountered a problem: ${error.message ?: "Unknown error"}"
+                messages.add(ChatMessage(problem, false, speaker = "ASTRA"))
                 showChat = true
-                if (voiceEnabled) speak(problem, respondingAssistant)
-
+                if (voiceEnabled) speak(problem, "ASTRA")
                 delay(1800)
                 avatarExpression = AstraExpression.IDLE
             } finally {
@@ -1055,7 +1070,7 @@ fun AstraScreen(
 
                 Spacer(Modifier.height(24.dp))
                 Text("MEMORY", color = AstraBlue, style = MaterialTheme.typography.titleMedium)
-                Text("Notes saved here can guide future ASTRA and MANOJ replies. You control what is stored.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                Text("Notes saved here can guide future ASTRA and NOVA replies. You control what is stored.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                     Text("Use saved memory", color = Color.White)
                     Switch(checked = memoryEnabled, onCheckedChange = { memoryEnabled = it })
@@ -1216,10 +1231,10 @@ fun AstraScreen(
                         Text("ASTRA", modifier = Modifier.align(Alignment.TopCenter).padding(top = 42.dp).background(Color(0x9908101B), RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 6.dp), color = Color.White, style = MaterialTheme.typography.titleMedium)
                     }
                     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        if (generatedLipSyncVideo.value != null && activeSpeaker.value == "MANOJ") {
+                        if (generatedLipSyncVideo.value != null && activeSpeaker.value == "NOVA") {
                             LipSyncVideoAvatar(path = generatedLipSyncVideo.value!!, onComplete = onLipSyncVideoComplete, modifier = Modifier.fillMaxSize())
-                        } else ManojAvatarPlaceholder(speaking = isSpeaking.value && activeSpeaker.value == "MANOJ", modifier = Modifier.fillMaxSize())
-                        Text("MANOJ", modifier = Modifier.align(Alignment.TopCenter).padding(top = 42.dp).background(Color(0x9908101B), RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 6.dp), color = Color.White, style = MaterialTheme.typography.titleMedium)
+                        } else ManojAvatarPlaceholder(speaking = isSpeaking.value && activeSpeaker.value == "NOVA", modifier = Modifier.fillMaxSize())
+                        Text("NOVA", modifier = Modifier.align(Alignment.TopCenter).padding(top = 42.dp).background(Color(0x9908101B), RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 6.dp), color = Color.White, style = MaterialTheme.typography.titleMedium)
                     }
                 }
 
@@ -1364,7 +1379,7 @@ fun AstraScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        "ASTRA + MANOJ",
+                                        "ASTRA + NOVA",
                                         color = AstraBlue,
                                         style = MaterialTheme.typography.titleMedium,
                                         maxLines = 1
@@ -1524,7 +1539,7 @@ fun AstraScreen(
                                     onValueChange = { input = it },
                                     modifier = Modifier.weight(1f),
                                     placeholder = {
-                                        Text("Message ASTRA or MANOJ...")
+                                        Text("Message ASTRA or NOVA...")
                                     },
                                     maxLines = 2
                                 )
