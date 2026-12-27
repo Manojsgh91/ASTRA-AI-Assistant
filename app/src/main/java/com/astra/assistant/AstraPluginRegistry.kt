@@ -34,10 +34,22 @@ object AstraPluginRegistry {
             .edit().putBoolean(pluginId, enabled).apply()
     }
 
-    /** Handles only explicit low-risk commands; null lets normal AI chat continue. */
+    /** Banking and payment apps are excluded from both command launching and the visible app list. */
+    fun isBlockedApp(packageName: String, label: String): Boolean {
+        val identity = (packageName + " " + label).lowercase()
+        val blockedTerms = listOf(
+            "bank", "banking", "finance", "financial", "wallet",
+            "payment", "payments", "pay", "upi", "paypal"
+        )
+        return blockedTerms.any { term ->
+            Regex("(^|[^a-z])" + Regex.escape(term) + "([^a-z]|$)").containsMatchIn(identity)
+        }
+    }
+
+    /** Handles explicit app and web commands; null lets normal AI chat continue. */
     fun handleUserCommand(context: Context, text: String): String? {
         val openMatch = Regex(
-            "^\\s*(?:please\\s+)?(?:open|launch|start)\\s+(.+?)\\s*$",
+            "^\\s*(?:(?:hey\\s+)?(?:astra|nova)[,:]?\\s+)?(?:(?:please|could you|can you|would you|will you)\\s+)?(?:i want you to\\s+|i want to\\s+)?(?:open|launch|start|run|switch to|go to)\\s+(?:the\\s+)?(.+?)(?:\\s+for me)?[.!?]*\\s*$",
             RegexOption.IGNORE_CASE
         ).find(text)
         if (openMatch != null && isEnabled(context, "app_launcher")) {
@@ -46,6 +58,7 @@ object AstraPluginRegistry {
             val matches = context.packageManager.queryIntentActivities(launcherIntent, 0)
                 .filter { it.activityInfo.packageName != context.packageName }
                 .map { it.activityInfo.packageName to it.loadLabel(context.packageManager).toString() }
+                .filterNot { (packageName, label) -> isBlockedApp(packageName, label) }
             val exact = matches.firstOrNull { it.second.equals(requested, ignoreCase = true) }
             val partial = matches.filter {
                 it.second.contains(requested, ignoreCase = true) ||
