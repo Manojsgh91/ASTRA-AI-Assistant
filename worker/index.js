@@ -166,6 +166,51 @@ async function invoke(route, messages, env) {
 async function adminKeys(request, env, path) {
   if (!adminAllowed(request, env)) return reply({ error: "Admin authentication required" }, 401);
 
+  // Admin-only outbound network diagnostic. Sends no provider credentials.
+  if (request.method === "GET" && path === "/v1/admin/provider-diagnostics/network") {
+    const targets = [
+      { name: "cloudflare-public-https", url: "https://www.cloudflare.com/cdn-cgi/trace" },
+      { name: "google-general-https", url: "https://www.googleapis.com/" },
+      { name: "google-gemini-host", url: "https://generativelanguage.googleapis.com/" }
+    ];
+    const timeoutMs = 8000;
+    const checks = await Promise.all(targets.map(async target => {
+      const started = Date.now();
+      try {
+        const response = await fetch(target.url, {
+          method: "GET",
+          redirect: "manual",
+          signal: AbortSignal.timeout(timeoutMs),
+          headers: { "cache-control": "no-cache" }
+        });
+        const result = {
+          name: target.name,
+          reachable: true,
+          httpStatus: response.status,
+          durationMs: Date.now() - started
+        };
+        try { await response.body?.cancel(); } catch {}
+        return result;
+      } catch (e) {
+        return {
+          name: target.name,
+          reachable: false,
+          errorName: e?.name || "Error",
+          error: e?.name === "TimeoutError" || e?.name === "AbortError" ? "Connection timed out" : (e?.message || "Fetch failed"),
+          durationMs: Date.now() - started
+        };
+      }
+    }));
+    return reply({
+      ok: checks.every(check => check.reachable),
+      stage: "outbound-network",
+      timeoutMs,
+      checks,
+      note: "HTTP responses including 4xx/5xx prove the host was reached. No API key or provider credential was sent.",
+      paidModelsEnabled: false
+    }, 200);
+  }
+
   // Admin-only Gemini diagnostic. Never returns or logs provider credentials.
   if (request.method === "GET" && path === "/v1/admin/provider-diagnostics/gemini") {
     let routes;
