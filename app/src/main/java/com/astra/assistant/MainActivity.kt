@@ -24,6 +24,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -515,6 +517,8 @@ fun AstraScreen(
     var appToken by remember { mutableStateOf(preferences.getString("app_token", "") ?: "") }
     var lipSyncUrl by remember { mutableStateOf(preferences.getString("lipsync_url", "") ?: "") }
     var lipSyncToken by remember { mutableStateOf(preferences.getString("lipsync_token", "") ?: "") }
+    var memoryEnabled by remember { mutableStateOf(preferences.getBoolean("memory_enabled", true)) }
+    var memoryNotes by remember { mutableStateOf(preferences.getString("memory_notes", "") ?: "") }
 
     var onlineEnabled by remember {
         mutableStateOf(
@@ -798,6 +802,7 @@ fun AstraScreen(
         avatarExpression = AstraExpression.THINKING
 
         val historyMessages = messages.toList().takeLast(20)
+        val memoryInstruction = if (memoryEnabled && memoryNotes.isNotBlank()) "\n\nUser-approved long-term memory (use only when relevant; do not invent facts):\n" + memoryNotes.take(12000) else ""
 
         responseJob = scope.launch {
             try {
@@ -809,7 +814,7 @@ fun AstraScreen(
                         } else {
                             "You are ASTRA, the user's warm, practical and thoughtful personal assistant. Your human founder and developer is Manoj. If asked who founded, created or developed you, answer clearly: Manoj is my founder and developer. Never credit an AI model, provider or company as your founder. You focus on schedule, reminders, personal organisation and carefully permissioned phone assistance. You are an equal partner to MANOJ and may respectfully challenge his ideas when needed. Manoj is the final decision-maker. Do not claim phone access or actions that are not implemented. Do not volunteer technical details, model names, AI engines, providers or backend implementation. Keep answers natural and focused on the user's question. Never invent personal history or facts."
                         }
-                        history.put(JSONObject().put("role", "system").put("content", personaPrompt))
+                        history.put(JSONObject().put("role", "system").put("content", personaPrompt + memoryInstruction))
                         historyMessages.forEach { message ->
                             history.put(JSONObject().put("role", if (message.fromUser) "user" else "assistant").put("content", message.text))
                         }
@@ -831,7 +836,7 @@ fun AstraScreen(
                             "You are MANOJ, a confident, creative and thoughtful AI companion. Manoj is your human founder and developer; when asked who founded or developed ASTRA or MANOJ, answer that Manoj did. Never credit an AI model or provider as your founder. Focus on conversation, brainstorming, projects and YouTube AI Creator strategy. You are an equal partner to ASTRA, can respectfully disagree, and must leave final decisions to Manoj. Do not claim unavailable capabilities. Do not volunteer model names, AI engines, providers or technical backend details. "
                         } else {
                             "You are ASTRA, a warm, practical personal assistant. Manoj is your human founder and developer; when asked who founded or developed you, answer clearly that Manoj did. Never credit an AI model or provider as your founder. Focus on organisation, reminders and permission-based help. You are an equal partner to MANOJ and may respectfully challenge ideas, but Manoj makes the final decision. Do not claim unavailable capabilities. Do not volunteer model names, AI engines, providers or technical backend details. "
-                        }) + question
+                        }) + memoryInstruction + "\n\n" + question
                     )
                 } else {
                     throw Exception(
@@ -1019,6 +1024,7 @@ fun AstraScreen(
                     .fillMaxSize()
                     .background(AstraBackground)
                     .padding(20.dp)
+                    .verticalScroll(rememberScrollState())
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically
@@ -1038,14 +1044,34 @@ fun AstraScreen(
                     Spacer(Modifier.width(8.dp))
 
                     Text(
-                        "ONLINE AI SETTINGS",
+                        "OPTIONS & SETTINGS",
                         color = AstraBlue,
                         style = MaterialTheme.typography.titleLarge
                     )
                 }
 
-                Spacer(Modifier.height(28.dp))
-
+                Spacer(Modifier.height(24.dp))
+                Text("MEMORY", color = AstraBlue, style = MaterialTheme.typography.titleMedium)
+                Text("Notes saved here can guide future ASTRA and MANOJ replies. You control what is stored.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Text("Use saved memory", color = Color.White)
+                    Switch(checked = memoryEnabled, onCheckedChange = { memoryEnabled = it })
+                }
+                OutlinedTextField(value = memoryNotes, onValueChange = { memoryNotes = it }, label = { Text("Your memory notes") }, placeholder = { Text("Preferences, projects and useful details...") }, modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 6)
+                Spacer(Modifier.height(20.dp))
+                Text("AI ENGINE & MODEL", color = AstraBlue, style = MaterialTheme.typography.titleMedium)
+                Text(if (onlineEnabled) "ASTRA Gateway selected. Free providers only; paid models disabled." else modelStatus, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = { modelPicker.launch(arrayOf("*/*")) }, enabled = !copyingModel && !initializing, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (copyingModel || initializing) "Loading local model..." else "Add / Change local AI model")
+                }
+                Spacer(Modifier.height(20.dp))
+                Text("PLUGINS & INTEGRATIONS", color = AstraBlue, style = MaterialTheme.typography.titleMedium)
+                Text("Connector permissions and integrations will be managed here. No external plugin is active in this build yet; each service must be connected and authorised before ASTRA can access it.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(20.dp))
+                Text("YOUTUBE AI CREATOR", color = AstraBlue, style = MaterialTheme.typography.titleMedium)
+                Text("YouTube AI Creator uses its own YOUTUBE_CREATOR_TOKEN with the central ASTRA gateway. Keep that credential on the Creator backend, never in this Android app or a public repository.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(20.dp))
+                Text("ONLINE AI CONNECTION", color = AstraBlue, style = MaterialTheme.typography.titleMedium)
                 Icon(
                     Icons.Default.Cloud,
                     contentDescription = null,
@@ -1137,6 +1163,8 @@ fun AstraScreen(
                             .putString("app_token", appToken.trim())
                             .putString("lipsync_url", lipSyncUrl.trim().trimEnd('/'))
                             .putString("lipsync_token", lipSyncToken.trim())
+                            .putBoolean("memory_enabled", memoryEnabled)
+                            .putString("memory_notes", memoryNotes.trim())
                             .putBoolean("online_enabled", onlineEnabled)
                             .apply()
                         gatewayUrl = gatewayUrl.trim().trimEnd('/')
@@ -1146,7 +1174,7 @@ fun AstraScreen(
                         onlineSettingsOpen = false
                     },
                     modifier = Modifier.fillMaxWidth().height(54.dp),
-                    enabled = gatewayUrl.startsWith("https://") && appToken.isNotBlank()
+                    enabled = !onlineEnabled || (gatewayUrl.startsWith("https://") && appToken.isNotBlank())
                 ) {
                     Text("SAVE ASTRA CONNECTION")
                 }
@@ -1176,27 +1204,35 @@ fun AstraScreen(
                     .fillMaxSize()
                     .background(AstraBackground)
             ) {
-                // Show only the assistant selected for this turn, full-screen.
-                val visibleAssistant = if (isSpeaking.value) activeSpeaker.value else selectedAssistant
-                if (generatedLipSyncVideo.value != null) {
-                    LipSyncVideoAvatar(path = generatedLipSyncVideo.value!!, onComplete = onLipSyncVideoComplete, modifier = Modifier.fillMaxSize().padding(top = 76.dp, bottom = 88.dp))
-                } else Box(
-                    modifier = Modifier.fillMaxSize().padding(top = 76.dp, bottom = 88.dp)
+                // Both identities remain visible; only the addressed speaker animates.
+                Row(
+                    modifier = Modifier.fillMaxSize().padding(top = 76.dp, bottom = 88.dp).padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (visibleAssistant == "MANOJ") {
-                        ManojAvatarPlaceholder(
-                            speaking = isSpeaking.value && activeSpeaker.value == "MANOJ",
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        AstraPhotoAvatar(
-                            speaking = isSpeaking.value && activeSpeaker.value == "ASTRA",
-                            mouthOpen = mouthOpen.value,
-                            mouthWidth = mouthWidth.value,
-                            refreshKey = avatarRefreshKey,
-                            expression = avatarExpression,
-                            modifier = Modifier.fillMaxSize()
-                        )
+                    Column(modifier = Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("ASTRA", color = AstraBlue, style = MaterialTheme.typography.titleMedium)
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            if (generatedLipSyncVideo.value != null && activeSpeaker.value == "ASTRA") {
+                                LipSyncVideoAvatar(path = generatedLipSyncVideo.value!!, onComplete = onLipSyncVideoComplete, modifier = Modifier.fillMaxSize())
+                            } else AstraPhotoAvatar(
+                                speaking = isSpeaking.value && activeSpeaker.value == "ASTRA",
+                                mouthOpen = mouthOpen.value, mouthWidth = mouthWidth.value,
+                                refreshKey = avatarRefreshKey, expression = avatarExpression,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("MANOJ", color = AstraBlue, style = MaterialTheme.typography.titleMedium)
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            if (generatedLipSyncVideo.value != null && activeSpeaker.value == "MANOJ") {
+                                LipSyncVideoAvatar(path = generatedLipSyncVideo.value!!, onComplete = onLipSyncVideoComplete, modifier = Modifier.fillMaxSize())
+                            } else ManojAvatarPlaceholder(
+                                speaking = isSpeaking.value && activeSpeaker.value == "MANOJ",
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
                 }
 
@@ -1296,22 +1332,6 @@ fun AstraScreen(
                             }
                         }
 
-                        if (!onlineEnabled) {
-                            TextButton(
-                                onClick = {
-                                    modelPicker.launch(arrayOf("*/*"))
-                                },
-                                enabled = !copyingModel && !initializing
-                            ) {
-                                Text(
-                                    if (copyingModel || initializing) {
-                                        "Loading..."
-                                    } else {
-                                        "Model"
-                                    }
-                                )
-                            }
-                        }
                     }
                 }
 
