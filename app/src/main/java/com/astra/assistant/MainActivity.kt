@@ -539,7 +539,7 @@ fun AstraScreen(
         mutableStateOf(false)
     }
 
-    var showChat by remember { mutableStateOf(false) }
+    var showChat by remember { mutableStateOf(true) }
     var chatSearchQuery by remember { mutableStateOf("") }
     var showClearChatConfirmation by remember { mutableStateOf(false) }
     var showConversationPicker by remember { mutableStateOf(false) }
@@ -869,7 +869,7 @@ fun AstraScreen(
                 showChat = true
                 if (voiceEnabled) {
                     // Only the assistant addressed for this turn speaks.
-                    selectedAssistant = respondingAssistant
+                    
                     avatarExpression = AstraExpression.SPEAKING
                     speak(answer, respondingAssistant)
                 } else {
@@ -1238,7 +1238,7 @@ fun AstraScreen(
                 }
 
                 // TOP CONTROLS
-                Row(
+                if (!showChat) Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
@@ -1342,7 +1342,7 @@ fun AstraScreen(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .fillMaxHeight(0.48f),
+                            .fillMaxHeight(),
                         color = Color(0xF20B1422),
                         shape = RoundedCornerShape(
                             topStart = 22.dp,
@@ -1360,7 +1360,7 @@ fun AstraScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        "CHAT WITH $selectedAssistant",
+                                        "ASTRA + MANOJ",
                                         color = AstraBlue,
                                         style = MaterialTheme.typography.titleMedium,
                                         maxLines = 1
@@ -1411,10 +1411,7 @@ fun AstraScreen(
                                 }
                             }
 
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(selected = selectedAssistant == "ASTRA", onClick = { selectedAssistant = "ASTRA" }, label = { Text("ASTRA") })
-                                FilterChip(selected = selectedAssistant == "MANOJ", onClick = { selectedAssistant = "MANOJ" }, label = { Text("MANOJ") })
-                            }
+               }
 
                             OutlinedTextField(
                                 value = chatSearchQuery,
@@ -1543,7 +1540,7 @@ fun AstraScreen(
                                 if (busy && chatSearchQuery.isBlank()) {
                                     item {
                                         Text(
-                                            "${selectedAssistant} is thinking...",
+                                            "ASTRA is thinking...",
                                             color = AstraBlue
                                         )
                                     }
@@ -1559,7 +1556,7 @@ fun AstraScreen(
                                     onValueChange = { input = it },
                                     modifier = Modifier.weight(1f),
                                     placeholder = {
-                                        Text("Message $selectedAssistant...")
+                                        Text("Message ASTRA or MANOJ...")
                                     },
                                     maxLines = 2
                                 )
@@ -1580,7 +1577,7 @@ fun AstraScreen(
                 }
 
                 // MICROPHONE AND PRIVACY CONTROL
-                Row(
+                if (!showChat) Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
