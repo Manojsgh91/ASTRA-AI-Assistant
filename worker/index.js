@@ -93,15 +93,63 @@ async function invoke(route, messages, env) {
   }
   const key = env[route.keyBinding];
   if (!key) throw new Error("Provider secret is not configured");
-  const upstream = await fetch(route.baseUrl, {
-    method: "POST",
-    headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
-    body: JSON.stringify({ model: route.model, messages, temperature: 0.7, stream: false }),
-    signal: AbortSignal.timeout(45000)
-  });
-  const raw = await upstream.text();
-  if (!upstream.ok) throw new Error(`HTTP ${upstream.status}: ${raw.slice(0, 300)}`);
-  const data = JSON.parse(raw);
+  let data;
+  if (route.protocol === "gemini-native") {
+    const systemText = messages.filter(m => m.role === "system").map(m => m.content).join("\n\n");
+    const contents = [];
+    for (const message of messages.filter(m => m.role !== "system")) {
+      const role = message.role === "assistant" ? "model" : "user";
+      const previous = contents[contents.length - 1];
+      if (previous && previous.role === role) previous.parts[0].text += "\n\n" + message.content;
+      else contents.push({ role, parts: [{ text: message.content }] });
+    }
+    if (!contents.length) throw new Error("Gemini requires at least one user or assistant message");
+    const payload = {
+      contents,
+      ...(systemText ? { systemInstruction: { parts: [{ text: systemText }] } } : {}),
+      generationConfig: { temperature: 0.7 }
+    };
+    const upstream = await fetch(route.baseUrl, {
+      method: "POST",
+      headers: { "x-goog-api-key": key, "content-type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(60000)
+    });
+    const raw = await upstream.text();
+    if (!upstream.ok) throw new Error(`HTTP ${upstream.status}: ${raw.slice(0, 300)}`);
+    data = JSON.parse(raw);
+    const candidate = data?.candidates?.[0];
+    const generatedText = candidate?.content?.parts?.filter(p => typeof p.text === "string").map(p => p.text).join("");
+    if (typeof generatedText !== "string" || !generatedText.trim()) {
+      throw new Error(data?.promptFeedback?.blockReason ? `Request blocked: ${data.promptFeedback.blockReason}` : "Empty Gemini response");
+    }
+    const usage = data.usageMetadata || {};
+    data = {
+      id: data.responseId || `astra-${crypto.randomUUID()}`,
+      created: Math.floor(Date.now() / 1000),
+      model: data.modelVersion || route.model,
+      choices: [{
+        index: 0,
+        message: { role: "assistant", content: generatedText },
+        finish_reason: candidate.finishReason === "MAX_TOKENS" ? "length" : "stop"
+      }],
+      usage: {
+        prompt_tokens: usage.promptTokenCount || 0,
+        completion_tokens: usage.candidatesTokenCount || 0,
+        total_tokens: usage.totalTokenCount || 0
+      }
+    };
+  } else {
+    const upstream = await fetch(route.baseUrl, {
+      method: "POST",
+      headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+      body: JSON.stringify({ model: route.model, messages, temperature: 0.7, stream: false }),
+      signal: AbortSignal.timeout(45000)
+    });
+    const raw = await upstream.text();
+    if (!upstream.ok) throw new Error(`HTTP ${upstream.status}: ${raw.slice(0, 300)}`);
+    data = JSON.parse(raw);
+  }
   const text = data?.choices?.[0]?.message?.content;
   if (typeof text !== "string" || !text.trim()) throw new Error("Empty provider response");
   return {
@@ -109,7 +157,7 @@ async function invoke(route, messages, env) {
     object: "chat.completion",
     created: data.created || Math.floor(Date.now() / 1000),
     model: data.model || route.model,
-    choices: [{ index: 0, message: { role: "assistant", content: text }, finish_reason: "stop" }],
+    choices: [{ index: 0, message: { role: "assistant", content: text }, finish_reason: data.choices?.[0]?.finish_reason || "stop" }],
     usage: data.usage || null,
     astra: { provider: route.name || "free-provider", paidModelsEnabled: false }
   };
