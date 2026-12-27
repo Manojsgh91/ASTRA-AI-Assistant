@@ -521,7 +521,7 @@ fun AstraScreen(
                     .put("fromUser", message.fromUser).put("pinned", message.pinned)
                     .put("speaker", message.speaker ?: "")
             }.takeLast(300).toList()).toString())
-        }.onFailure { voiceStatus = "Secure local save failed: ${it.message ?: "storage error"}" }
+        }.onFailure { android.util.Log.e("ASTRA", "Secure local save failed", it) }
     }
 
     var input by remember { mutableStateOf("") }
