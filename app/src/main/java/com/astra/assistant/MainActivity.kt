@@ -1398,8 +1398,6 @@ fun AstraScreen(
                                 }
                             }
 
-               }
-
                             OutlinedTextField(
                                 value = chatSearchQuery,
                                 onValueChange = { chatSearchQuery = it },
