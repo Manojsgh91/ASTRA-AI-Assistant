@@ -1,7 +1,10 @@
 /**
  * ASTRA central AI gateway.
  * Provider credentials stay in Worker secrets. Only explicitly enabled free
- * routes are eligible; there is no paid-model fallback.
+ * routes are eligible; paid models are never a fallback.
+ *
+ * Optional D1 binding: DB. Set ASTRA_ADMIN_TOKEN as a Worker secret before
+ * using /v1/admin/keys. App keys are stored as SHA-256 hashes, never plaintext.
  */
 const reply = (data, status = 200, origin = "") => new Response(JSON.stringify(data), {
   status,
@@ -19,14 +22,47 @@ function allowedOrigin(request, env) {
   return origins.includes(origin) ? origin : null;
 }
 
-function authorised(request, env) {
-  const match = (request.headers.get("Authorization") || "").match(/^Bearer\s+(.+)$/i);
-  if (!match) return false;
-  const value = match[1];
-  return Boolean(
-    (env.ASTRA_ANDROID_TOKEN && value === env.ASTRA_ANDROID_TOKEN) ||
-    (env.YOUTUBE_CREATOR_TOKEN && value === env.YOUTUBE_CREATOR_TOKEN)
-  );
+function bearer(request) {
+  return (request.headers.get("Authorization") || "").match(/^Bearer\s+(.+)$/i)?.[1] || "";
+}
+
+async function sha256(value) {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+function makeApiKey() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return "astra_live_" + [...bytes].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+function adminAllowed(request, env) {
+  const token = bearer(request);
+  return Boolean(env.ASTRA_ADMIN_TOKEN && token && token === env.ASTRA_ADMIN_TOKEN);
+}
+
+async function authenticate(request, env) {
+  const token = bearer(request);
+  if (!token) return { ok: false };
+  // Backward-compatible credentials while existing clients migrate to managed keys.
+  if ((env.ASTRA_ANDROID_TOKEN && token === env.ASTRA_ANDROID_TOKEN) ||
+      (env.YOUTUBE_CREATOR_TOKEN && token === env.YOUTUBE_CREATOR_TOKEN)) {
+    return { ok: true, legacy: true, app: env.ASTRA_ANDROID_TOKEN === token ? "ASTRA_ANDROID" : "YOUTUBE_AI_CREATOR" };
+  }
+  if (!env.DB) return { ok: false };
+  const keyHash = await sha256(token);
+  const key = await env.DB.prepare(
+    "SELECT id, app, label, request_limit, request_count FROM api_keys WHERE key_hash = ? AND revoked_at IS NULL"
+  ).bind(keyHash).first();
+  if (!key) return { ok: false };
+  if (key.request_limit !== null && key.request_count >= key.request_limit) {
+    return { ok: false, limited: true };
+  }
+  const update = await env.DB.prepare(
+    "UPDATE api_keys SET request_count = request_count + 1, last_used_at = ? WHERE id = ? AND revoked_at IS NULL AND (request_limit IS NULL OR request_count < request_limit)"
+  ).bind(new Date().toISOString(), key.id).run();
+  if (!update.meta?.changes) return { ok: false, limited: true };
+  return { ok: true, key };
 }
 
 function validateMessages(messages) {
@@ -51,20 +87,19 @@ async function invoke(route, messages, env) {
   }
   const key = env[route.keyBinding];
   if (!key) throw new Error("Provider secret is not configured");
-
   const upstream = await fetch(route.baseUrl, {
     method: "POST",
-    headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+    headers: { authorization: \`Bearer \${key}\`, "content-type": "application/json" },
     body: JSON.stringify({ model: route.model, messages, temperature: 0.7, stream: false }),
     signal: AbortSignal.timeout(45000)
   });
   const raw = await upstream.text();
-  if (!upstream.ok) throw new Error(`HTTP ${upstream.status}: ${raw.slice(0, 300)}`);
+  if (!upstream.ok) throw new Error(\`HTTP \${upstream.status}: \${raw.slice(0, 300)}\`);
   const data = JSON.parse(raw);
   const text = data?.choices?.[0]?.message?.content;
   if (typeof text !== "string" || !text.trim()) throw new Error("Empty provider response");
   return {
-    id: data.id || `astra-${crypto.randomUUID()}`,
+    id: data.id || \`astra-\${crypto.randomUUID()}\`,
     object: "chat.completion",
     created: data.created || Math.floor(Date.now() / 1000),
     model: data.model || route.model,
@@ -72,6 +107,56 @@ async function invoke(route, messages, env) {
     usage: data.usage || null,
     astra: { provider: route.name || "free-provider", paidModelsEnabled: false }
   };
+}
+
+async function adminKeys(request, env, path) {
+  if (!adminAllowed(request, env)) return reply({ error: "Admin authentication required" }, 401);
+  if (!env.DB) return reply({ error: "D1 database binding DB is not configured. Create the database and apply migrations first." }, 503);
+
+  if (request.method === "POST" && path === "/v1/admin/keys") {
+    let body;
+    try { body = await request.json(); } catch { return reply({ error: "Invalid JSON body" }, 400); }
+    const app = body?.app;
+    const label = typeof body?.label === "string" ? body.label.trim().slice(0, 80) : "";
+    const requestLimit = body?.requestLimit === undefined || body.requestLimit === null ? null : Number(body.requestLimit);
+    if (!["ASTRA_ANDROID", "YOUTUBE_AI_CREATOR"].includes(app) || !label ||
+        (requestLimit !== null && (!Number.isSafeInteger(requestLimit) || requestLimit < 1 || requestLimit > 1000000))) {
+      return reply({ error: "Provide app (ASTRA_ANDROID or YOUTUBE_AI_CREATOR), a label and optional requestLimit (1–1000000)." }, 400);
+    }
+    const key = makeApiKey();
+    const id = crypto.randomUUID();
+    const now = new Date().toISOString();
+    await env.DB.prepare(
+      "INSERT INTO api_keys (id, app, label, key_hash, key_prefix, created_at, request_limit, request_count) VALUES (?, ?, ?, ?, ?, ?, ?, 0)"
+    ).bind(id, app, label, await sha256(key), key.slice(0, 20), now, requestLimit).run();
+    return reply({ id, app, label, apiKey: key, keyPrefix: key.slice(0, 20), createdAt: now, warning: "Copy this key now. It cannot be retrieved again." }, 201);
+  }
+
+  if (request.method === "GET" && path === "/v1/admin/keys") {
+    const result = await env.DB.prepare(
+      "SELECT id, app, label, key_prefix, created_at, revoked_at, request_limit, request_count, last_used_at FROM api_keys ORDER BY created_at DESC LIMIT 200"
+    ).all();
+    return reply({ keys: result.results || [] });
+  }
+
+  const revoke = path.match(/^\/v1\/admin\/keys\/([0-9a-f-]{36})\/revoke$/i);
+  if (request.method === "POST" && revoke) {
+    const now = new Date().toISOString();
+    const result = await env.DB.prepare(
+      "UPDATE api_keys SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL"
+    ).bind(now, revoke[1]).run();
+    return reply({ revoked: Boolean(result.meta?.changes), id: revoke[1], revokedAt: now });
+  }
+
+  if (request.method === "GET" && path === "/v1/admin/usage") {
+    const keyId = new URL(request.url).searchParams.get("keyId");
+    const query = keyId
+      ? env.DB.prepare("SELECT key_id, app, provider, status, created_at FROM api_usage WHERE key_id = ? ORDER BY created_at DESC LIMIT 500").bind(keyId)
+      : env.DB.prepare("SELECT key_id, app, provider, status, created_at FROM api_usage ORDER BY created_at DESC LIMIT 500");
+    const result = await query.all();
+    return reply({ usage: result.results || [] });
+  }
+  return reply({ error: "Not found" }, 404);
 }
 
 export default {
@@ -86,21 +171,24 @@ export default {
       "vary": "Origin"
     }});
 
-    const path = new URL(request.url).pathname;
+    const url = new URL(request.url);
+    const path = url.pathname;
     if (request.method === "GET" && path === "/health") {
-      return reply({ service: "ASTRA AI Gateway", status: "online", apiVersion: "v1", paidModelsEnabled: false }, 200, origin);
+      return reply({ service: "ASTRA AI Gateway", status: "online", apiVersion: "v1", paidModelsEnabled: false, managedKeys: Boolean(env.DB) }, 200, origin);
+    }
+    if (path.startsWith("/v1/admin/")) {
+      const result = await adminKeys(request, env, path);
+      return new Response(result.body, { status: result.status, headers: { ...Object.fromEntries(result.headers), ...(origin ? { "access-control-allow-origin": origin, "vary": "Origin" } : {}) } });
     }
     if (request.method !== "POST" || path !== "/v1/chat/completions") {
       return reply({ error: "Not found" }, 404, origin);
     }
-    if (!authorised(request, env)) return reply({ error: "Unauthorised application credential" }, 401, origin);
+    const auth = await authenticate(request, env);
+    if (!auth.ok) return reply({ error: auth.limited ? "API key request limit reached" : "Unauthorised application credential" }, auth.limited ? 429 : 401, origin);
 
     let messages;
-    try {
-      messages = validateMessages((await request.json()).messages);
-    } catch (e) {
-      return reply({ error: e.message || "Invalid request" }, 400, origin);
-    }
+    try { messages = validateMessages((await request.json()).messages); }
+    catch (e) { return reply({ error: e.message || "Invalid request" }, 400, origin); }
 
     let routes;
     try {
@@ -114,10 +202,19 @@ export default {
     for (const route of routes) {
       if (route?.enabled !== true || route?.free !== true) continue;
       try {
-        return reply(await invoke(route, messages, env), 200, origin);
+        const result = await invoke(route, messages, env);
+        if (auth.key && env.DB) {
+          await env.DB.prepare("INSERT INTO api_usage (id, key_id, app, provider, status, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+            .bind(crypto.randomUUID(), auth.key.id, auth.key.app, route.name || "free-provider", 200, new Date().toISOString()).run();
+        }
+        return reply(result, 200, origin);
       } catch (e) {
-        errors.push(`${route.name || "provider"}: ${e.message}`);
+        errors.push(\`\${route.name || "provider"}: \${e.message}\`);
       }
+    }
+    if (auth.key && env.DB) {
+      await env.DB.prepare("INSERT INTO api_usage (id, key_id, app, provider, status, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+        .bind(crypto.randomUUID(), auth.key.id, auth.key.app, "no-free-provider-available", 503, new Date().toISOString()).run();
     }
     return reply({ error: "No configured free AI provider is available", providerFailures: errors, paidModelsEnabled: false }, 503, origin);
   }
