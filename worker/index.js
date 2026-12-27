@@ -50,11 +50,16 @@ async function authenticate(request, env) {
     return { ok: true, legacy: true, app: env.ASTRA_ANDROID_TOKEN === token ? "ASTRA_ANDROID" : "YOUTUBE_AI_CREATOR" };
   }
   if (!env.DB) return { ok: false };
+  const requestedApp = request.headers.get("X-ASTRA-Client-App") || "";
+  if (!["ASTRA_ANDROID", "YOUTUBE_AI_CREATOR"].includes(requestedApp)) {
+    return { ok: false, scope: true };
+  }
   const keyHash = await sha256(token);
   const key = await env.DB.prepare(
     "SELECT id, app, label, request_limit, request_count FROM api_keys WHERE key_hash = ? AND revoked_at IS NULL"
   ).bind(keyHash).first();
   if (!key) return { ok: false };
+  if (key.app !== requestedApp) return { ok: false, scope: true };
   if (key.request_limit !== null && key.request_count >= key.request_limit) {
     return { ok: false, limited: true };
   }
@@ -184,7 +189,7 @@ export default {
       return reply({ error: "Not found" }, 404, origin);
     }
     const auth = await authenticate(request, env);
-    if (!auth.ok) return reply({ error: auth.limited ? "API key request limit reached" : "Unauthorised application credential" }, auth.limited ? 429 : 401, origin);
+    if (!auth.ok) return reply({ error: auth.limited ? "API key request limit reached" : auth.scope ? "API key is missing its app identity or is not authorised for this application" : "Unauthorised application credential" }, auth.limited ? 429 : 401, origin);
 
     let messages;
     try { messages = validateMessages((await request.json()).messages); }
