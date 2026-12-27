@@ -13,6 +13,7 @@ import android.widget.TextView
 import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
+import androidx.lifecycle.lifecycleScope
 import android.provider.OpenableColumns
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
@@ -62,6 +63,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 data class ChatMessage(
     val text: String,
@@ -122,6 +125,10 @@ class MainActivity : ComponentActivity(),
     private val mouthOpen = mutableStateOf(0f)
     private val mouthWidth = mutableStateOf(1f)
     @Volatile private var currentSpeechText: String = ""
+    private val generatedLipSyncVideo = mutableStateOf<String?>(null)
+    private val pendingLipSync = ConcurrentHashMap<String, Pair<File, String>>()
+    private val pendingLipSyncText = ConcurrentHashMap<String, String>()
+    private var lipSyncJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -136,7 +143,9 @@ class MainActivity : ComponentActivity(),
                 ttsStatus = ttsStatus,
                 isSpeaking = isSpeaking,
                 mouthOpen = mouthOpen,
-                mouthWidth = mouthWidth
+                mouthWidth = mouthWidth,
+                generatedLipSyncVideo = generatedLipSyncVideo,
+                onLipSyncVideoComplete = { finishLipSyncPlayback() }
             )
         }
     }
@@ -173,11 +182,16 @@ class MainActivity : ComponentActivity(),
                         }
                     }
                     override fun onDone(utteranceId: String?) {
-                        runOnUiThread {
-                            isSpeaking.value = false
-                            mouthOpen.value = 0f
-                            mouthWidth.value = 1f
-                            ttsStatus.value = "Voice replies are ready."
+                        val pending = utteranceId?.let { pendingLipSync.remove(it) }
+                        if (pending != null) {
+                            runOnUiThread { requestLipSyncVideo(pending.first, pending.second) }
+                        } else {
+                            runOnUiThread {
+                                isSpeaking.value = false
+                                mouthOpen.value = 0f
+                                mouthWidth.value = 1f
+                                ttsStatus.value = "Voice replies are ready."
+                            }
                         }
                     }
                     override fun onRangeStart(
@@ -242,7 +256,12 @@ class MainActivity : ComponentActivity(),
 
     private fun stopSpeech() {
         pendingSpeech = null
+        lipSyncJob?.cancel()
+        pendingLipSync.values.forEach { it.first.delete() }
+        pendingLipSync.clear()
+        pendingLipSyncText.clear()
         tts?.stop()
+        generatedLipSyncVideo.value = null
         isSpeaking.value = false
         mouthOpen.value = 0f
         mouthWidth.value = 1f
@@ -251,36 +270,74 @@ class MainActivity : ComponentActivity(),
 
     private fun speak(text: String, speaker: String = "ASTRA") {
         if (text.isBlank()) return
-        if (!ttsReady.value) {
-            pendingSpeech = text to speaker
-            ttsStatus.value = "Preparing voice replies..."
-            return
-        }
+        if (!ttsReady.value) { pendingSpeech = text to speaker; ttsStatus.value = "Preparing voice replies..."; return }
         currentSpeechText = text
         activeSpeaker.value = speaker
         val selectedVoice = if (speaker == "MANOJ") manojMaleVoice ?: astraDefaultVoice else astraDefaultVoice
         if (selectedVoice != null) tts?.voice = selectedVoice
-        // Start the avatar video on the TTS onStart callback.
-        isSpeaking.value = false
-        mouthOpen.value = 0f
-        mouthWidth.value = 1f
-        val result = tts?.speak(
-            text,
-            TextToSpeech.QUEUE_FLUSH,
-            null,
-            "astra_reply_$speaker"
-        ) ?: TextToSpeech.ERROR
-        if (result == TextToSpeech.ERROR) {
+        val prefs = getSharedPreferences("astra_online_settings", MODE_PRIVATE)
+        val url = prefs.getString("lipsync_url", "").orEmpty().trim()
+        val token = prefs.getString("lipsync_token", "").orEmpty().trim()
+        if (url.startsWith("https://") && token.isNotBlank()) {
+            val id = "lip_sync_" + speaker + "_" + UUID.randomUUID()
+            val audio = File(cacheDir, id + ".wav")
+            pendingLipSync[id] = audio to speaker
+            pendingLipSyncText[audio.absolutePath] = text
+            generatedLipSyncVideo.value = null
             isSpeaking.value = false
-            mouthOpen.value = 0f
-            mouthWidth.value = 1f
-            ttsStatus.value = "Android could not start the spoken reply."
-        } else {
-            ttsStatus.value = "$speaker is speaking."
+            ttsStatus.value = "Creating speech audio for " + speaker + " lip-sync..."
+            val result = tts?.synthesizeToFile(text, Bundle(), audio, id) ?: TextToSpeech.ERROR
+            if (result == TextToSpeech.ERROR) {
+                pendingLipSync.remove(id); pendingLipSyncText.remove(audio.absolutePath); audio.delete()
+                speakNormally(text, speaker)
+            }
+        } else speakNormally(text, speaker)
+    }
+
+    private fun speakNormally(text: String, speaker: String) {
+        currentSpeechText = text
+        activeSpeaker.value = speaker
+        val selectedVoice = if (speaker == "MANOJ") manojMaleVoice ?: astraDefaultVoice else astraDefaultVoice
+        if (selectedVoice != null) tts?.voice = selectedVoice
+        isSpeaking.value = false; mouthOpen.value = 0f; mouthWidth.value = 1f
+        val result = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "astra_reply_" + speaker) ?: TextToSpeech.ERROR
+        if (result == TextToSpeech.ERROR) ttsStatus.value = "Android could not start the spoken reply."
+        else ttsStatus.value = speaker + " is speaking (video fallback)."
+    }
+
+    private fun requestLipSyncVideo(audio: File, speaker: String) {
+        val prefs = getSharedPreferences("astra_online_settings", MODE_PRIVATE)
+        val url = prefs.getString("lipsync_url", "").orEmpty().trim()
+        val token = prefs.getString("lipsync_token", "").orEmpty().trim()
+        val spokenText = pendingLipSyncText.remove(audio.absolutePath).orEmpty()
+        if (!url.startsWith("https://") || token.isBlank()) { audio.delete(); speakNormally(spokenText, speaker); return }
+        ttsStatus.value = "Generating " + speaker + " lip-synced video..."
+        lipSyncJob?.cancel()
+        lipSyncJob = lifecycleScope.launch {
+            try {
+                val video = withContext(Dispatchers.IO) { LipSyncClient.generate(url, token, speaker, audio, cacheDir) }
+                generatedLipSyncVideo.value = video.absolutePath
+                activeSpeaker.value = speaker
+                isSpeaking.value = true
+                ttsStatus.value = speaker + " is speaking with generated lip-sync."
+            } catch (error: CancellationException) { throw error }
+            catch (error: Exception) {
+                ttsStatus.value = "Lip-sync unavailable; using normal voice. " + (error.message ?: "")
+                speakNormally(spokenText, speaker)
+            } finally { audio.delete() }
         }
     }
 
+    private fun finishLipSyncPlayback() {
+        generatedLipSyncVideo.value = null
+        isSpeaking.value = false; mouthOpen.value = 0f; mouthWidth.value = 1f
+        ttsStatus.value = "Voice replies are ready."
+    }
+
     override fun onDestroy() {
+        lipSyncJob?.cancel()
+        pendingLipSync.values.forEach { it.first.delete() }
+        pendingLipSync.clear(); pendingLipSyncText.clear()
         isSpeaking.value = false
         mouthOpen.value = 0f
         mouthWidth.value = 1f
@@ -336,7 +393,9 @@ fun AstraScreen(
     ttsStatus: State<String>,
     isSpeaking: State<Boolean>,
     mouthOpen: State<Float>,
-    mouthWidth: State<Float>
+    mouthWidth: State<Float>,
+    generatedLipSyncVideo: State<String?>,
+    onLipSyncVideoComplete: () -> Unit
 ) {
 
     val context = LocalContext.current
@@ -454,6 +513,8 @@ fun AstraScreen(
 
     var gatewayUrl by remember { mutableStateOf(preferences.getString("gateway_url", "") ?: "") }
     var appToken by remember { mutableStateOf(preferences.getString("app_token", "") ?: "") }
+    var lipSyncUrl by remember { mutableStateOf(preferences.getString("lipsync_url", "") ?: "") }
+    var lipSyncToken by remember { mutableStateOf(preferences.getString("lipsync_token", "") ?: "") }
 
     var onlineEnabled by remember {
         mutableStateOf(
@@ -1055,8 +1116,12 @@ fun AstraScreen(
                     visualTransformation = PasswordVisualTransformation()
                 )
 
+                Spacer(Modifier.height(18.dp))
+                Text("OPTIONAL REAL LIP-SYNC SERVICE", color = AstraBlue, style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(value = lipSyncUrl, onValueChange = { lipSyncUrl = it }, label = { Text("Lip-sync server HTTPS URL") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(value = lipSyncToken, onValueChange = { lipSyncToken = it }, label = { Text("Lip-sync service token") }, modifier = Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation())
+                Text("When configured, speech audio is animated against the selected character video and played as one clip. Leave blank for the normal voice/video fallback.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(12.dp))
-
                 Text(
                     "ASTRA automatically selects an enabled free provider. Paid models are disabled. Never enter a provider API key here.",
                     color = Color.LightGray,
@@ -1070,10 +1135,14 @@ fun AstraScreen(
                         preferences.edit()
                             .putString("gateway_url", gatewayUrl.trim().trimEnd('/'))
                             .putString("app_token", appToken.trim())
+                            .putString("lipsync_url", lipSyncUrl.trim().trimEnd('/'))
+                            .putString("lipsync_token", lipSyncToken.trim())
                             .putBoolean("online_enabled", onlineEnabled)
                             .apply()
                         gatewayUrl = gatewayUrl.trim().trimEnd('/')
                         appToken = appToken.trim()
+                        lipSyncUrl = lipSyncUrl.trim().trimEnd('/')
+                        lipSyncToken = lipSyncToken.trim()
                         onlineSettingsOpen = false
                     },
                     modifier = Modifier.fillMaxWidth().height(54.dp),
@@ -1109,7 +1178,9 @@ fun AstraScreen(
             ) {
                 // Show only the assistant selected for this turn, full-screen.
                 val visibleAssistant = if (isSpeaking.value) activeSpeaker.value else selectedAssistant
-                Box(
+                if (generatedLipSyncVideo.value != null) {
+                    LipSyncVideoAvatar(path = generatedLipSyncVideo.value!!, onComplete = onLipSyncVideoComplete, modifier = Modifier.fillMaxSize().padding(top = 76.dp, bottom = 88.dp))
+                } else Box(
                     modifier = Modifier.fillMaxSize().padding(top = 76.dp, bottom = 88.dp)
                 ) {
                     if (visibleAssistant == "MANOJ") {
