@@ -1205,35 +1205,19 @@ fun AstraScreen(
                     .fillMaxSize()
                     .background(AstraBackground)
             ) {
-                // Both identities remain visible; only the addressed speaker animates.
-                Row(
-                    modifier = Modifier.fillMaxSize().padding(top = 76.dp, bottom = 88.dp).padding(horizontal = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("ASTRA", color = AstraBlue, style = MaterialTheme.typography.titleMedium)
-                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                            if (generatedLipSyncVideo.value != null && activeSpeaker.value == "ASTRA") {
-                                LipSyncVideoAvatar(path = generatedLipSyncVideo.value!!, onComplete = onLipSyncVideoComplete, modifier = Modifier.fillMaxSize())
-                            } else AstraPhotoAvatar(
-                                speaking = isSpeaking.value && activeSpeaker.value == "ASTRA",
-                                mouthOpen = mouthOpen.value, mouthWidth = mouthWidth.value,
-                                refreshKey = avatarRefreshKey, expression = avatarExpression,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
+                // Full-screen dual portraits: each AI fills one half of the display.
+                Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(0.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        if (generatedLipSyncVideo.value != null && activeSpeaker.value == "ASTRA") {
+                            LipSyncVideoAvatar(path = generatedLipSyncVideo.value!!, onComplete = onLipSyncVideoComplete, modifier = Modifier.fillMaxSize())
+                        } else AstraPhotoAvatar(speaking = isSpeaking.value && activeSpeaker.value == "ASTRA", mouthOpen = mouthOpen.value, mouthWidth = mouthWidth.value, refreshKey = avatarRefreshKey, expression = avatarExpression, modifier = Modifier.fillMaxSize())
+                        Text("ASTRA", modifier = Modifier.align(Alignment.TopCenter).padding(top = 42.dp).background(Color(0x9908101B), RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 6.dp), color = Color.White, style = MaterialTheme.typography.titleMedium)
                     }
-                    Column(modifier = Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("MANOJ", color = AstraBlue, style = MaterialTheme.typography.titleMedium)
-                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                            if (generatedLipSyncVideo.value != null && activeSpeaker.value == "MANOJ") {
-                                LipSyncVideoAvatar(path = generatedLipSyncVideo.value!!, onComplete = onLipSyncVideoComplete, modifier = Modifier.fillMaxSize())
-                            } else ManojAvatarPlaceholder(
-                                speaking = isSpeaking.value && activeSpeaker.value == "MANOJ",
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        if (generatedLipSyncVideo.value != null && activeSpeaker.value == "MANOJ") {
+                            LipSyncVideoAvatar(path = generatedLipSyncVideo.value!!, onComplete = onLipSyncVideoComplete, modifier = Modifier.fillMaxSize())
+                        } else ManojAvatarPlaceholder(speaking = isSpeaking.value && activeSpeaker.value == "MANOJ", modifier = Modifier.fillMaxSize())
+                        Text("MANOJ", modifier = Modifier.align(Alignment.TopCenter).padding(top = 42.dp).background(Color(0x9908101B), RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 6.dp), color = Color.White, style = MaterialTheme.typography.titleMedium)
                     }
                 }
 
@@ -1285,6 +1269,7 @@ fun AstraScreen(
 
                 // Voice status is displayed beneath ASTRA's avatar.
 
+                if (showChat) {
                 // MODEL STATUS
                 Surface(
                     modifier = Modifier
@@ -1334,6 +1319,8 @@ fun AstraScreen(
                         }
 
                     }
+                }
+
                 }
 
                 // CHAT PANEL
