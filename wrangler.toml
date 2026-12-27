@@ -2,6 +2,11 @@ name = "astra-ai-gateway"
 main = "worker/index.js"
 compatibility_date = "2026-12-26"
 
+[[d1_databases]]
+binding = "DB"
+database_name = "astra-api-keys"
+database_id = "b8a3654b-47c2-4c01-9fa6-3cc3f4f6718d"
+
 [vars]
 ALLOWED_ORIGINS = "https://youtube-ai-creator.manojsgh91.workers.dev"
 FREE_PROVIDERS_JSON = '[{"name":"OpenRouter Free Models Router","enabled":true,"free":true,"baseUrl":"https://openrouter.ai/api/v1/chat/completions","keyBinding":"OPENROUTER_API_KEY","model":"openrouter/free"}]'
