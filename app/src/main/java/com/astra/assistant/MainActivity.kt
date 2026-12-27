@@ -291,7 +291,7 @@ class MainActivity : ComponentActivity(),
         if (selectedVoice != null) tts?.voice = selectedVoice
         val prefs = getSharedPreferences("astra_online_settings", MODE_PRIVATE)
         val url = prefs.getString("lipsync_url", "").orEmpty().trim()
-        val token = prefs.getString("lipsync_token", "").orEmpty().trim()
+        val token = runCatching { AstraSecureVault.get(this@MainActivity, "lipsync_token", "lipsync_token") }.getOrNull().orEmpty().trim()
         if (url.startsWith("https://") && token.isNotBlank()) {
             val id = "lip_sync_" + speaker + "_" + UUID.randomUUID()
             val audio = File(cacheDir, id + ".wav")
@@ -455,7 +455,7 @@ fun AstraScreen(
             // Migrate the previous single-chat history without losing messages or pins.
             if (isEmpty()) {
                 val legacy = mutableListOf<ChatMessage>()
-                val oldHistory = preferences.getString("chat_history", null)
+                val oldHistory = runCatching { AstraSecureVault.get(context, "chat_history", "chat_history") }.getOrNull()
                 if (!oldHistory.isNullOrBlank()) {
                     try {
                         val entries = JSONArray(oldHistory)
@@ -1255,13 +1255,16 @@ fun AstraScreen(
                     onClick = {
                         preferences.edit()
                             .putString("gateway_url", gatewayUrl.trim().trimEnd('/'))
-                            // app token is stored separately in the encrypted Android Keystore vault
                             .putString("lipsync_url", lipSyncUrl.trim().trimEnd('/'))
-                            .putString("lipsync_token", lipSyncToken.trim())
                             .putBoolean("memory_enabled", memoryEnabled)
-                            .putString("memory_notes", memoryNotes.trim())
                             .putBoolean("online_enabled", onlineEnabled)
+                            .remove("app_token").remove("memory_notes").remove("lipsync_token")
                             .apply()
+                        runCatching {
+                            AstraSecureVault.put(context, "app_token", appToken.trim())
+                            AstraSecureVault.put(context, "memory_notes", memoryNotes.trim())
+                            AstraSecureVault.put(context, "lipsync_token", lipSyncToken.trim())
+                        }.onFailure { voiceStatus = "Secure settings save failed: ${it.message ?: "storage error"}" }
                         gatewayUrl = gatewayUrl.trim().trimEnd('/')
                         appToken = appToken.trim()
                         lipSyncUrl = lipSyncUrl.trim().trimEnd('/')
