@@ -116,6 +116,7 @@ class MainActivity : ComponentActivity(),
     private val ttsStatus = mutableStateOf("Preparing voice replies...")
     @Volatile private var pendingSpeech: Pair<String, String>? = null
     private var manojMaleVoice: Voice? = null
+    private var astraDefaultVoice: Voice? = null
     private val activeSpeaker = mutableStateOf("ASTRA")
     private val isSpeaking = mutableStateOf(false)
     private val mouthOpen = mutableStateOf(0f)
@@ -149,6 +150,7 @@ class MainActivity : ComponentActivity(),
                 ttsStatus.value = "The UK English voice is unavailable. Install a text-to-speech voice in Android settings."
                 return
             }
+            astraDefaultVoice = tts?.voice
             val installedEnglishVoices = tts?.voices.orEmpty().filter { it.locale.language == "en" }
             manojMaleVoice = installedEnglishVoices.firstOrNull { voice ->
                 val voiceName = voice.name.lowercase(Locale.ROOT)
@@ -256,7 +258,7 @@ class MainActivity : ComponentActivity(),
         }
         currentSpeechText = text
         activeSpeaker.value = speaker
-        val selectedVoice = if (speaker == "MANOJ") manojMaleVoice else null
+        val selectedVoice = if (speaker == "MANOJ") manojMaleVoice ?: astraDefaultVoice else astraDefaultVoice
         if (selectedVoice != null) tts?.voice = selectedVoice
         // Start the avatar video on the TTS onStart callback.
         isSpeaking.value = false
