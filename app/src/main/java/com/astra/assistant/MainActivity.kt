@@ -15,6 +15,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.speech.tts.TextToSpeech
+import android.speech.tts.Voice
 import android.speech.tts.UtteranceProgressListener
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -113,7 +114,9 @@ class MainActivity : ComponentActivity(),
     private var tts: TextToSpeech? = null
     private val ttsReady = mutableStateOf(false)
     private val ttsStatus = mutableStateOf("Preparing voice replies...")
-    @Volatile private var pendingSpeech: String? = null
+    @Volatile private var pendingSpeech: Pair<String, String>? = null
+    private var manojMaleVoice: Voice? = null
+    private val activeSpeaker = mutableStateOf("ASTRA")
     private val isSpeaking = mutableStateOf(false)
     private val mouthOpen = mutableStateOf(0f)
     private val mouthWidth = mutableStateOf(1f)
@@ -126,7 +129,8 @@ class MainActivity : ComponentActivity(),
 
         setContent {
             AstraScreen(
-                speak = { speak(it) },
+                speak = { text, speaker -> speak(text, speaker) },
+                activeSpeaker = activeSpeaker,
                 stopSpeaking = { stopSpeech() },
                 ttsStatus = ttsStatus,
                 isSpeaking = isSpeaking,
@@ -145,12 +149,26 @@ class MainActivity : ComponentActivity(),
                 ttsStatus.value = "The UK English voice is unavailable. Install a text-to-speech voice in Android settings."
                 return
             }
+            val installedEnglishVoices = tts?.voices.orEmpty().filter { it.locale.language == "en" }
+            manojMaleVoice = installedEnglishVoices.firstOrNull { voice ->
+                val voiceName = voice.name.lowercase(Locale.ROOT)
+                voice.features.any { it.equals("gender=male", ignoreCase = true) || it.equals("gender_male", ignoreCase = true) } ||
+                    voiceName.contains("male") || voiceName.contains("masculine") ||
+                    voiceName.contains("en-gb-x-rjs") || voiceName.contains("en-us-x-iom")
+            }
             ttsReady.value = true
-            ttsStatus.value = "Voice replies are ready."
+            ttsStatus.value = if (manojMaleVoice != null) {
+                "Voice replies ready. MANOJ's male voice is selected."
+            } else {
+                "No installed English male voice was found for MANOJ. Install an English male voice in Android Text-to-speech settings."
+            }
             tts?.setOnUtteranceProgressListener(
                 object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {
-                        runOnUiThread { isSpeaking.value = true }
+                        runOnUiThread {
+                            activeSpeaker.value = if (utteranceId.orEmpty().endsWith("_MANOJ")) "MANOJ" else "ASTRA"
+                            isSpeaking.value = true
+                        }
                     }
                     override fun onDone(utteranceId: String?) {
                         runOnUiThread {
@@ -212,7 +230,7 @@ class MainActivity : ComponentActivity(),
             )
             pendingSpeech?.let { queued ->
                 pendingSpeech = null
-                speak(queued)
+                speak(queued.first, queued.second)
             }
         } else {
             ttsReady.value = false
@@ -229,23 +247,26 @@ class MainActivity : ComponentActivity(),
         ttsStatus.value = "Speech stopped."
     }
 
-    private fun speak(text: String) {
+    private fun speak(text: String, speaker: String = "ASTRA") {
         if (text.isBlank()) return
         if (!ttsReady.value) {
-            pendingSpeech = text
+            pendingSpeech = text to speaker
             ttsStatus.value = "Preparing voice replies..."
             return
         }
         currentSpeechText = text
-        // Pause recognition before audio starts, not only after TTS onStart.
-        isSpeaking.value = true
-        mouthOpen.value = 0.25f
+        activeSpeaker.value = speaker
+        val selectedVoice = if (speaker == "MANOJ") manojMaleVoice else null
+        if (selectedVoice != null) tts?.voice = selectedVoice
+        // Start the avatar video on the TTS onStart callback.
+        isSpeaking.value = false
+        mouthOpen.value = 0f
         mouthWidth.value = 1f
         val result = tts?.speak(
             text,
             TextToSpeech.QUEUE_FLUSH,
             null,
-            "astra_reply"
+            "astra_reply_$speaker"
         ) ?: TextToSpeech.ERROR
         if (result == TextToSpeech.ERROR) {
             isSpeaking.value = false
@@ -253,7 +274,7 @@ class MainActivity : ComponentActivity(),
             mouthWidth.value = 1f
             ttsStatus.value = "Android could not start the spoken reply."
         } else {
-            ttsStatus.value = "ASTRA is speaking."
+            ttsStatus.value = "$speaker is speaking."
         }
     }
 
@@ -307,7 +328,8 @@ private fun copyToClipboard(
 
 @Composable
 fun AstraScreen(
-    speak: (String) -> Unit,
+    speak: (String, String) -> Unit,
+    activeSpeaker: State<String>,
     stopSpeaking: () -> Unit,
     ttsStatus: State<String>,
     isSpeaking: State<Boolean>,
@@ -703,7 +725,7 @@ fun AstraScreen(
         if (onlineEnabled && (gatewayUrl.isBlank() || appToken.isBlank())) {
             val problem = "Please configure the ASTRA gateway URL and Android app token in settings first."
             messages.add(ChatMessage(problem, false))
-            if (voiceEnabled) speak(problem)
+            if (voiceEnabled) speak(problem, respondingAssistant)
             return
         }
 
@@ -768,7 +790,7 @@ fun AstraScreen(
                     // Only the assistant addressed for this turn speaks.
                     selectedAssistant = respondingAssistant
                     avatarExpression = AstraExpression.SPEAKING
-                    speak(answer)
+                    speak(answer, respondingAssistant)
                 } else {
                     avatarExpression = AstraExpression.IDLE
                 }
@@ -780,7 +802,7 @@ fun AstraScreen(
                 val problem = "$respondingAssistant encountered a problem: ${error.message ?: "Unknown error"}"
                 messages.add(ChatMessage(problem, false, speaker = respondingAssistant))
                 showChat = true
-                if (voiceEnabled) speak(problem)
+                if (voiceEnabled) speak(problem, respondingAssistant)
 
                 delay(1800)
                 avatarExpression = AstraExpression.IDLE
@@ -1083,42 +1105,25 @@ fun AstraScreen(
                     .fillMaxSize()
                     .background(AstraBackground)
             ) {
-                // Two assistant identities share the same screen.
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .fillMaxHeight(0.58f)
-                        .padding(top = 76.dp, start = 8.dp, end = 8.dp, bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                // Show only the assistant selected for this turn, full-screen.
+                val visibleAssistant = if (isSpeaking.value) activeSpeaker.value else selectedAssistant
+                Box(
+                    modifier = Modifier.fillMaxSize().padding(top = 76.dp, bottom = 88.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text("ASTRA", color = AstraBlue, style = MaterialTheme.typography.titleLarge)
+                    if (visibleAssistant == "MANOJ") {
+                        ManojAvatarPlaceholder(
+                            speaking = isSpeaking.value && activeSpeaker.value == "MANOJ",
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
                         AstraPhotoAvatar(
-                            speaking = true,
+                            speaking = isSpeaking.value && activeSpeaker.value == "ASTRA",
                             mouthOpen = mouthOpen.value,
                             mouthWidth = mouthWidth.value,
                             refreshKey = avatarRefreshKey,
                             expression = avatarExpression,
-                            modifier = Modifier.weight(1f).fillMaxWidth()
+                            modifier = Modifier.fillMaxSize()
                         )
-                        Text("PERSONAL ASSISTANT", color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
-                        Text(voiceStatus, color = Color.LightGray, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text("MANOJ", color = Color(0xFFB7A5FF), style = MaterialTheme.typography.titleLarge)
-                        ManojAvatarPlaceholder(
-                            speaking = true,
-                            modifier = Modifier.weight(1f).fillMaxWidth()
-                        )
-                        Text("CREATIVE PARTNER", color = Color.LightGray, style = MaterialTheme.typography.labelSmall)
-                        Text(if (isSpeaking.value) "Speaking..." else "Ready", color = Color.Gray, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                     }
                 }
 
