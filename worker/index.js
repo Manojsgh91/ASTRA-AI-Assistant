@@ -165,6 +165,92 @@ async function invoke(route, messages, env) {
 
 async function adminKeys(request, env, path) {
   if (!adminAllowed(request, env)) return reply({ error: "Admin authentication required" }, 401);
+
+  // Admin-only Gemini diagnostic. Never returns or logs provider credentials.
+  if (request.method === "GET" && path === "/v1/admin/provider-diagnostics/gemini") {
+    let routes;
+    try {
+      routes = JSON.parse(env.FREE_PROVIDERS_JSON || "[]");
+      if (!Array.isArray(routes)) throw new Error("Expected an array");
+    } catch (e) {
+      return reply({ ok: false, stage: "configuration", error: e.message, paidModelsEnabled: false }, 503);
+    }
+    const route = routes.find(r => r?.protocol === "gemini-native" && r?.enabled === true && r?.free === true);
+    if (!route) return reply({ ok: false, stage: "configuration", error: "No enabled free Gemini-native route is configured", paidModelsEnabled: false }, 503);
+    if (!env[route.keyBinding]) return reply({ ok: false, stage: "configuration", error: "Gemini provider secret is missing from this Worker", provider: route.name || "Gemini", paidModelsEnabled: false }, 503);
+
+    const started = Date.now();
+    const timeoutMs = 12000;
+    try {
+      const modelsResponse = await fetch("https://generativelanguage.googleapis.com/v1beta/models", {
+        method: "GET",
+        headers: { "x-goog-api-key": env[route.keyBinding] },
+        signal: AbortSignal.timeout(timeoutMs)
+      });
+      const modelsRaw = await modelsResponse.text();
+      if (!modelsResponse.ok) {
+        return reply({
+          ok: false, stage: "google-model-list", httpStatus: modelsResponse.status,
+          durationMs: Date.now() - started,
+          detail: modelsRaw.slice(0, 500),
+          hint: modelsResponse.status === 401 || modelsResponse.status === 403 ? "Check the Gemini API key and Google AI Studio project restrictions." : "Google returned an error before generation.",
+          paidModelsEnabled: false
+        }, 502);
+      }
+      let modelsData = {};
+      try { modelsData = JSON.parse(modelsRaw); } catch {}
+      const modelName = String(route.model || "").replace(/^models\//, "");
+      const modelFound = Array.isArray(modelsData.models) && modelsData.models.some(m => m.name === `models/${modelName}`);
+      if (!modelFound) {
+        return reply({
+          ok: false, stage: "model-availability", durationMs: Date.now() - started,
+          configuredModel: route.model || null, modelFound: false,
+          hint: "The configured model was not returned by Google's model list. Check the model ID in FREE_PROVIDERS_JSON.",
+          paidModelsEnabled: false
+        }, 502);
+      }
+
+      const generationResponse = await fetch(route.baseUrl, {
+        method: "POST",
+        headers: { "x-goog-api-key": env[route.keyBinding], "content-type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: "Reply with exactly: ASTRA_WORKER_GEMINI_OK" }] }],
+          generationConfig: { maxOutputTokens: 32, temperature: 0 }
+        }),
+        signal: AbortSignal.timeout(timeoutMs)
+      });
+      const generationRaw = await generationResponse.text();
+      let generationData = {};
+      try { generationData = JSON.parse(generationRaw); } catch {}
+      const generatedText = generationData?.candidates?.[0]?.content?.parts?.filter(p => typeof p.text === "string").map(p => p.text).join("") || "";
+      return reply({
+        ok: generationResponse.ok && Boolean(generatedText.trim()),
+        stage: "generation",
+        modelsEndpoint: "reachable",
+        modelsHttpStatus: modelsResponse.status,
+        configuredModel: route.model || null,
+        modelFound: true,
+        generationHttpStatus: generationResponse.status,
+        generated: Boolean(generatedText.trim()),
+        responsePreview: generatedText.slice(0, 120) || undefined,
+        providerDetail: generationResponse.ok ? undefined : generationRaw.slice(0, 500),
+        durationMs: Date.now() - started,
+        paidModelsEnabled: false
+      }, generationResponse.ok && generatedText.trim() ? 200 : 502);
+    } catch (e) {
+      const timedOut = e?.name === "TimeoutError" || e?.name === "AbortError";
+      return reply({
+        ok: false, stage: "google-fetch",
+        error: timedOut ? "Google API request timed out from the Cloudflare Worker." : (e?.message || "Google API fetch failed"),
+        errorName: e?.name || "Error",
+        durationMs: Date.now() - started,
+        timeoutMs,
+        hint: "If the direct Gemini API test works on your phone but this fails here, compare the Worker deployment and Google API project/key restrictions. No credential is included in this response.",
+        paidModelsEnabled: false
+      }, 502);
+    }
+  }
+
   if (!env.DB) return reply({ error: "D1 database binding DB is not configured. Create the database and apply migrations first." }, 503);
 
   if (request.method === "POST" && path === "/v1/admin/keys") {
