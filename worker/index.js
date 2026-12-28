@@ -89,18 +89,28 @@ async function fetchWithRetry(url, options, maxAttempts = 3) {
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       const response = await fetch(url, options);
-      if (response.ok || ![429, 500, 502, 503, 504].includes(response.status) || attempt === maxAttempts) {
+      if (response.ok || ![408, 425, 429, 500, 502, 503, 504].includes(response.status) || attempt === maxAttempts) {
         return { response, attempts: attempt };
       }
-      const retryAfter = Number(response.headers.get("Retry-After"));
-      const delayMs = Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 2000) : 500 * attempt;
+      const retryAfterHeader = response.headers.get("Retry-After");
+      const retryAfterSeconds = Number(retryAfterHeader);
+      const retryAfterDate = retryAfterHeader && !Number.isFinite(retryAfterSeconds)
+        ? Date.parse(retryAfterHeader) - Date.now()
+        : NaN;
+      const serverDelay = Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
+        ? retryAfterSeconds * 1000
+        : retryAfterDate;
+      const backoffDelay = Math.min(1500 * (2 ** (attempt - 1)), 8000);
+      const delayMs = Number.isFinite(serverDelay) && serverDelay > 0
+        ? Math.min(serverDelay, 10000)
+        : backoffDelay;
       try { await response.body?.cancel(); } catch {}
       await new Promise(resolve => setTimeout(resolve, delayMs));
     } catch (error) {
       lastError = error;
       const retryable = error?.name === "TimeoutError" || error?.name === "AbortError" || error instanceof TypeError;
       if (!retryable || attempt === maxAttempts) throw error;
-      await new Promise(resolve => setTimeout(resolve, 500 * attempt));
+      await new Promise(resolve => setTimeout(resolve, Math.min(1500 * (2 ** (attempt - 1)), 8000)));
     }
   }
   if (lastError) throw lastError;
