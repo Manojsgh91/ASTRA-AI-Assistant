@@ -248,18 +248,34 @@ async function adminKeys(request, env, path) {
     if (!env[route.keyBinding]) return reply({ ok: false, stage: "configuration", error: "Gemini provider secret is missing from this Worker", provider: route.name || "Gemini", paidModelsEnabled: false }, 503);
 
     const started = Date.now();
-    const timeoutMs = 12000;
+    const timeoutMs = 20000;
+    let modelsResponse;
+    let modelsAttempts = 0;
     try {
-      const modelsResponse = await fetch("https://generativelanguage.googleapis.com/v1beta/models", {
-        method: "GET",
-        headers: { "x-goog-api-key": env[route.keyBinding] },
-        signal: AbortSignal.timeout(timeoutMs)
-      });
+      let lastModelsError;
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        modelsAttempts = attempt;
+        try {
+          modelsResponse = await fetch("https://generativelanguage.googleapis.com/v1beta/models", {
+            method: "GET",
+            headers: { "x-goog-api-key": env[route.keyBinding], "cache-control": "no-cache" },
+            signal: AbortSignal.timeout(timeoutMs)
+          });
+          if (modelsResponse.ok || ![429, 500, 502, 503, 504].includes(modelsResponse.status) || attempt === 3) break;
+          try { await modelsResponse.body?.cancel(); } catch {}
+        } catch (error) {
+          lastModelsError = error;
+          const retryable = error?.name === "TimeoutError" || error?.name === "AbortError" || error instanceof TypeError;
+          if (!retryable || attempt === 3) throw error;
+        }
+        await new Promise(resolve => setTimeout(resolve, 500 * attempt));
+      }
+      if (!modelsResponse && lastModelsError) throw lastModelsError;
       const modelsRaw = await modelsResponse.text();
       if (!modelsResponse.ok) {
         return reply({
           ok: false, stage: "google-model-list", httpStatus: modelsResponse.status,
-          durationMs: Date.now() - started,
+          modelsAttempts, timeoutMs, durationMs: Date.now() - started,
           detail: modelsRaw.slice(0, 500),
           hint: modelsResponse.status === 401 || modelsResponse.status === 403 ? "Check the Gemini API key and Google AI Studio project restrictions." : "Google returned an error before generation.",
           paidModelsEnabled: false
@@ -296,6 +312,7 @@ async function adminKeys(request, env, path) {
         stage: "generation",
         modelsEndpoint: "reachable",
         modelsHttpStatus: modelsResponse.status,
+        modelsAttempts,
         configuredModel: route.model || null,
         modelFound: true,
         generationHttpStatus: generationResponse.status,
@@ -314,6 +331,7 @@ async function adminKeys(request, env, path) {
         errorName: e?.name || "Error",
         durationMs: Date.now() - started,
         timeoutMs,
+        modelsAttempts,
         hint: "If the direct Gemini API test works on your phone but this fails here, compare the Worker deployment and Google API project/key restrictions. No credential is included in this response.",
         paidModelsEnabled: false
       }, 502);
