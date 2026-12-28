@@ -839,29 +839,43 @@ fun AstraScreen(
                 }
 
                 if (onlineEnabled) {
-                    return withContext(Dispatchers.IO) {
-                        val history = JSONArray()
-                        history.put(JSONObject().put("role", "system").put("content", personaPrompt + memoryInstruction))
-                        messages.toList().takeLast(20).forEachIndexed { index, message ->
-                            val content = if (index == messages.toList().takeLast(20).lastIndex && message.fromUser) prompt else message.text
-                            history.put(JSONObject()
-                                .put("role", if (message.fromUser) "user" else "assistant")
-                                .put("content", content))
+                    try {
+                        return withContext(Dispatchers.IO) {
+                            val history = JSONArray()
+                            history.put(JSONObject().put("role", "system").put("content", personaPrompt + memoryInstruction))
+                            messages.toList().takeLast(20).forEachIndexed { index, message ->
+                                val content = if (index == messages.toList().takeLast(20).lastIndex && message.fromUser) prompt else message.text
+                                history.put(JSONObject()
+                                    .put("role", if (message.fromUser) "user" else "assistant")
+                                    .put("content", content))
+                            }
+                            val payload = JSONObject().put("messages", history)
+                            val body = payload.toString().toRequestBody("application/json".toMediaType())
+                            val request = Request.Builder()
+                                .url(gatewayUrl.trimEnd('/') + "/v1/chat/completions")
+                                .addHeader("Authorization", "Bearer $appToken")
+                                .addHeader("X-ASTRA-Client-App", "ASTRA_ANDROID")
+                                .post(body)
+                                .build()
+                            client.newCall(request).execute().use { response ->
+                                val result = response.body?.string().orEmpty()
+                                if (!response.isSuccessful) throw Exception("ASTRA gateway error ${response.code}: $result")
+                                JSONObject(result).getJSONArray("choices").getJSONObject(0)
+                                    .getJSONObject("message").getString("content")
+                            }
                         }
-                        val payload = JSONObject().put("messages", history)
-                        val body = payload.toString().toRequestBody("application/json".toMediaType())
-                        val request = Request.Builder()
-                            .url(gatewayUrl.trimEnd('/') + "/v1/chat/completions")
-                            .addHeader("Authorization", "Bearer $appToken")
-                            .addHeader("X-ASTRA-Client-App", "ASTRA_ANDROID")
-                            .post(body)
-                            .build()
-                        client.newCall(request).execute().use { response ->
-                            val result = response.body?.string().orEmpty()
-                            if (!response.isSuccessful) throw Exception("ASTRA gateway error ${response.code}: $result")
-                            JSONObject(result).getJSONArray("choices").getJSONObject(0)
-                                .getJSONObject("message").getString("content")
+                    } catch (cloudError: CancellationException) {
+                        throw cloudError
+                    } catch (cloudError: Exception) {
+                        if (!localReady) throw cloudError
+                        modelStatus = "Cloud AI unavailable; using offline Gemma. ${cloudError.message ?: ""}".take(240)
+                        val historyText = messages.toList().takeLast(20).joinToString("\\n") {
+                            (if (it.fromUser) "User: " else (it.speaker ?: "Assistant") + ": ") + it.text
                         }
+                        return LocalGemmaEngine.generate(
+                            personaPrompt + memoryInstruction + "\\n\\nConversation so far:\\n" +
+                                historyText + "\\n\\nRespond to this message: " + prompt
+                        )
                     }
                 }
 
