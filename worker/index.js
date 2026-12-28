@@ -244,6 +244,59 @@ async function adminKeys(request, env, path) {
     }, 200);
   }
 
+  // Admin-only Cloudflare Workers AI diagnostic. Never returns or logs provider credentials.
+  if (request.method === "GET" && path === "/v1/admin/provider-diagnostics/cloudflare") {
+    let routes;
+    try {
+      routes = JSON.parse(env.FREE_PROVIDERS_JSON || "[]");
+      if (!Array.isArray(routes)) throw new Error("Expected an array");
+    } catch (e) {
+      return reply({ ok: false, stage: "configuration", error: e.message, paidModelsEnabled: false }, 503);
+    }
+    const route = routes.find(r =>
+      r?.enabled === true && r?.free === true &&
+      (r?.keyBinding === "CLOUDFLARE_AI_TOKEN" || r?.protocol === "cloudflare-workers-ai" ||
+       r?.name === "Cloudflare Workers AI Free")
+    );
+    if (!route) {
+      return reply({ ok: false, stage: "configuration", error: "No enabled free Cloudflare Workers AI route is configured", paidModelsEnabled: false }, 503);
+    }
+    if (!env.CLOUDFLARE_AI_TOKEN) {
+      return reply({ ok: false, stage: "configuration", error: "CLOUDFLARE_AI_TOKEN secret is missing from this Worker", provider: route.name || "Cloudflare Workers AI", paidModelsEnabled: false }, 503);
+    }
+    if (!env.CLOUDFLARE_ACCOUNT_ID) {
+      return reply({ ok: false, stage: "configuration", error: "CLOUDFLARE_ACCOUNT_ID variable is missing from this Worker", provider: route.name || "Cloudflare Workers AI", paidModelsEnabled: false }, 503);
+    }
+    const started = Date.now();
+    try {
+      const result = await invoke(route, [
+        { role: "user", content: "Reply with exactly: ASTRA_WORKER_CLOUDFLARE_OK" }
+      ], env);
+      const generatedText = result?.choices?.[0]?.message?.content || "";
+      return reply({
+        ok: Boolean(generatedText.trim()),
+        stage: "generation",
+        provider: route.name || "Cloudflare Workers AI",
+        configuredModel: route.model || null,
+        generated: Boolean(generatedText.trim()),
+        responsePreview: generatedText.slice(0, 120) || undefined,
+        durationMs: Date.now() - started,
+        paidModelsEnabled: false
+      }, generatedText.trim() ? 200 : 502);
+    } catch (e) {
+      return reply({
+        ok: false,
+        stage: "generation",
+        provider: route.name || "Cloudflare Workers AI",
+        configuredModel: route.model || null,
+        error: e?.message || "Cloudflare Workers AI request failed",
+        durationMs: Date.now() - started,
+        hint: "Check the Workers AI token permissions, Account ID, model availability, and free-plan allowance. The API token is never returned.",
+        paidModelsEnabled: false
+      }, 502);
+    }
+  }
+
   // Admin-only Gemini diagnostic. Never returns or logs provider credentials.
   if (request.method === "GET" && path === "/v1/admin/provider-diagnostics/gemini") {
     let routes;
