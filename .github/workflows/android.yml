@@ -28,6 +28,21 @@ jobs:
         with:
           gradle-version: '8.13'
 
+      - name: Install icon-generation tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python -m pip install --upgrade pillow
+
+      - name: Generate ASTRA + NOVA launcher icons
+        run: python scripts/generate_launcher_icons.py
+
+      - name: Commit generated launcher resources
+        uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          commit_message: "Add generated ASTRA and NOVA launcher icons [skip ci]"
+          file_pattern: app/src/main/res/mipmap-* app/src/main/res/drawable/ic_launcher_foreground.png app/src/main/res/values/ic_launcher_colors.xml
+
       - name: Build ASTRA
         run: gradle assembleDebug --stacktrace
 
