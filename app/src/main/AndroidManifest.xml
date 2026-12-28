@@ -17,7 +17,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="ASTRA"
+        android:label="ASTRA"\n        android:icon="@mipmap/ic_launcher"\n        android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
