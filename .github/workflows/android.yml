@@ -1,6 +1,9 @@
 
 name: Build ASTRA APK
 
+permissions:
+  contents: write
+
 on:
   push:
     branches: [main]
