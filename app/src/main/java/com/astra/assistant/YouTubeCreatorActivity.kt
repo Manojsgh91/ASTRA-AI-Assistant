@@ -58,16 +58,27 @@ private fun YouTubeCreatorScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("astra_online_settings", Context.MODE_PRIVATE) }
+    val draftPrefs = remember { context.getSharedPreferences("astra_youtube_creator_draft", Context.MODE_PRIVATE) }
     val gatewayUrl = remember { prefs.getString("gateway_url", "").orEmpty().trim() }
     val appToken = remember { runCatching { AstraSecureVault.get(context, "app_token", "app_token") }.getOrNull().orEmpty() }
     val onlineEnabled = remember { prefs.getBoolean("online_enabled", false) }
     val client = remember { OkHttpClient.Builder().callTimeout(180, TimeUnit.SECONDS).build() }
 
-    var topic by remember { mutableStateOf("") }
-    var language by remember { mutableStateOf("English") }
-    var format by remember { mutableStateOf("Long video") }
-    var duration by remember { mutableStateOf("8–10 minutes") }
-    var script by remember { mutableStateOf("") }
+    var topic by remember { mutableStateOf(draftPrefs.getString("topic", "").orEmpty()) }
+    var language by remember { mutableStateOf(draftPrefs.getString("language", "English") ?: "English") }
+    var format by remember { mutableStateOf(draftPrefs.getString("format", "Long video") ?: "Long video") }
+    var duration by remember { mutableStateOf(draftPrefs.getString("duration", "8–10 minutes") ?: "8–10 minutes") }
+    var script by remember { mutableStateOf(draftPrefs.getString("script", "").orEmpty()) }
+
+    LaunchedEffect(topic, language, format, duration, script) {
+        draftPrefs.edit()
+            .putString("topic", topic)
+            .putString("language", language)
+            .putString("format", format)
+            .putString("duration", duration)
+            .putString("script", script)
+            .apply()
+    }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Ready. Choose a topic or let ASTRA develop one.") }
     var error by remember { mutableStateOf(false) }
