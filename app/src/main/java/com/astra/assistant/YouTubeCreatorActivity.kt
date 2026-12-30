@@ -3,6 +3,7 @@ package com.astra.assistant
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.media.MediaMetadataRetriever
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -75,6 +76,7 @@ private fun YouTubeCreatorScreen(onBack: () -> Unit) {
     var videoBusy by remember { mutableStateOf(false) }
     var videoFile by remember { mutableStateOf<File?>(null) }
     var selectedPhotos by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var subtitleFile by remember { mutableStateOf<File?>(null) }
 
     val saveVideo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { uri: Uri? ->
         val source = videoFile
@@ -100,6 +102,17 @@ private fun YouTubeCreatorScreen(onBack: () -> Unit) {
                     ?: throw IllegalStateException("Could not open the selected file.")
             }.onSuccess { status = "Voice-over audio saved to your selected location." }
                 .onFailure { status = "Audio save failed: ${it.message}" }
+        }
+    }
+
+    val saveSubtitles = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-subrip")) { uri: Uri? ->
+        val source = subtitleFile
+        if (uri != null && source != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { output -> source.inputStream().use { it.copyTo(output) } }
+                    ?: throw IllegalStateException("Could not open the selected subtitle location.")
+            }.onSuccess { status = "SRT subtitles saved. You can upload this caption file with your video." }
+                .onFailure { status = "Subtitle save failed: ${it.message}" }
         }
     }
 
@@ -281,6 +294,20 @@ Return a practical production-ready script, not advice about how to write one.
                         Text(if (selectedPhotos.isEmpty()) "Add photos from phone (optional)" else "Change photos (${selectedPhotos.size} selected)")
                     }
                     if (voiceoverFile != null) {
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    subtitleFile = createAstraSrt(context, script, voiceoverFile!!)
+                                    saveSubtitles.launch("ASTRA-YouTube-Captions.srt")
+                                }.onFailure {
+                                    error = true
+                                    status = "Could not create captions: ${it.message}"
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Create timed subtitle file (.srt)")
+                        }
                         Button(
                             onClick = {
                                 if (!videoBusy) scope.launch {
@@ -394,3 +421,43 @@ private suspend fun createAstraVoiceover(context: Context, text: String, languag
             output.delete()
         }
     }
+
+
+private fun createAstraSrt(context: Context, script: String, audioFile: File): File {
+    val narration = extractAstraNarration(script)
+    val sentences = narration.split(Regex("(?<=[.!?。！？])\\s+"))
+        .map { it.trim() }.filter { it.isNotBlank() }
+    require(sentences.isNotEmpty()) { "There is no narration text to caption." }
+
+    val retriever = MediaMetadataRetriever()
+    val durationMs = try {
+        retriever.setDataSource(audioFile.absolutePath)
+        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+            ?: throw IllegalStateException("Could not read voice-over duration.")
+    } finally {
+        retriever.release()
+    }
+    require(durationMs > 0L) { "Voice-over audio has no readable duration." }
+
+    val totalWords = sentences.sumOf { it.split(Regex("\\s+")).size }.coerceAtLeast(1)
+    var cursor = 0L
+    val entries = sentences.mapIndexed { index, sentence ->
+        val words = sentence.split(Regex("\\s+")).size
+        val end = if (index == sentences.lastIndex) durationMs else
+            (cursor + (durationMs * words.toDouble() / totalWords).toLong()).coerceAtMost(durationMs)
+        val entry = "${index + 1}\\n${formatSrtTime(cursor)} --> ${formatSrtTime(end)}\\n${sentence}\\n"
+        cursor = end
+        entry
+    }
+    return File(context.cacheDir, "ASTRA-YouTube-Captions.srt").apply {
+        writeText(entries.joinToString("\\n"), Charsets.UTF_8)
+    }
+}
+
+private fun formatSrtTime(milliseconds: Long): String {
+    val hours = milliseconds / 3_600_000
+    val minutes = (milliseconds % 3_600_000) / 60_000
+    val seconds = (milliseconds % 60_000) / 1_000
+    val millis = milliseconds % 1_000
+    return "%02d:%02d:%02d,%03d".format(Locale.US, hours, minutes, seconds, millis)
+}
