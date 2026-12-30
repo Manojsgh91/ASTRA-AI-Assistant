@@ -1,0 +1,206 @@
+package com.astra.assistant
+
+import android.content.Context
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.OutputStream
+import java.util.concurrent.TimeUnit
+
+class YouTubeCreatorActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { YouTubeCreatorScreen(onBack = { finish() }) }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun YouTubeCreatorScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val prefs = remember { context.getSharedPreferences("astra_online_settings", Context.MODE_PRIVATE) }
+    val gatewayUrl = remember { prefs.getString("gateway_url", "").orEmpty().trim() }
+    val appToken = remember { runCatching { AstraSecureVault.get(context, "app_token", "app_token") }.getOrNull().orEmpty() }
+    val onlineEnabled = remember { prefs.getBoolean("online_enabled", false) }
+    val client = remember { OkHttpClient.Builder().callTimeout(180, TimeUnit.SECONDS).build() }
+
+    var topic by remember { mutableStateOf("") }
+    var language by remember { mutableStateOf("English") }
+    var format by remember { mutableStateOf("Long video") }
+    var duration by remember { mutableStateOf("8–10 minutes") }
+    var script by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("Ready. Choose a topic or let ASTRA develop one.") }
+    var error by remember { mutableStateOf(false) }
+
+    val saveScript = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(script) }
+                    ?: throw IllegalStateException("Could not open the selected file.")
+            }.onSuccess { status = "Script saved to your selected location." }
+                .onFailure { status = "Save failed: ${it.message}" }
+        }
+    }
+
+    suspend fun generateScript() {
+        if (busy) return
+        busy = true
+        error = false
+        script = ""
+        status = "ASTRA is preparing your video script…"
+        val prompt = """
+Create a complete, original YouTube video production script.
+Language: $language
+Format: $format
+Target duration: $duration
+Topic: ${topic.ifBlank { "Choose a timely, evergreen topic suitable for a broad audience. State the chosen topic first." }}
+Requirements:
+- Start with a compelling title, audience, and a strong 10-second hook.
+- Provide a natural spoken narration with clear section headings and approximate timestamps.
+- Include a visual plan for every section (what footage, image, or on-screen text should appear).
+- Add on-screen captions, transitions, and background-music mood suggestions.
+- Finish with a natural call to action and a fact-check checklist.
+- For Telugu, write natural Telugu narration, not transliterated English.
+- Do not invent statistics, quotations, sources, or current facts. Mark claims that need verification.
+Return a practical production-ready script, not advice about how to write one.
+""".trimIndent()
+
+        try {
+            val answer = if (onlineEnabled && gatewayUrl.startsWith("https://") && appToken.isNotBlank()) {
+                withContext(Dispatchers.IO) {
+                    val messages = JSONArray()
+                        .put(JSONObject().put("role", "system").put("content", "You are ASTRA's YouTube production studio. Create accurate, structured, original video scripts."))
+                        .put(JSONObject().put("role", "user").put("content", prompt))
+                    val body = JSONObject().put("messages", messages).toString()
+                        .toRequestBody("application/json".toMediaType())
+                    val request = Request.Builder()
+                        .url(gatewayUrl.trimEnd('/') + "/v1/chat/completions")
+                        .addHeader("Authorization", "Bearer $appToken")
+                        .addHeader("X-ASTRA-Client-App", "ASTRA_ANDROID")
+                        .post(body).build()
+                    client.newCall(request).execute().use { response ->
+                        val raw = response.body?.string().orEmpty()
+                        if (!response.isSuccessful) throw IllegalStateException("ASTRA gateway error ${response.code}: ${raw.take(240)}")
+                        JSONObject(raw).getJSONArray("choices").getJSONObject(0)
+                            .getJSONObject("message").getString("content")
+                    }
+                }
+            } else {
+                withContext(Dispatchers.IO) {
+                    LocalGemmaEngine.generate(prompt, "You are ASTRA's YouTube production studio. Create accurate, structured, original video scripts.")
+                }
+            }
+            script = answer
+            status = "Script created. Review it carefully before production."
+        } catch (e: Exception) {
+            error = true
+            status = "Could not create the script: ${e.message ?: "AI request failed"}. Check ASTRA's online connection or local Gemma model."
+        } finally {
+            busy = false
+        }
+    }
+
+    MaterialTheme(colorScheme = darkColorScheme(
+        primary = Color(0xFF35C9FF),
+        background = Color(0xFF080E1A),
+        surface = Color(0xFF111B2B)
+    )) {
+        Scaffold(
+            containerColor = Color(0xFF080E1A),
+            topBar = {
+                TopAppBar(
+                    title = { Text("ASTRA YouTube Creator", color = Color.White) },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = Color.White)
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF080E1A))
+                )
+            }
+        ) { padding ->
+            Column(
+                Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Surface(color = Color(0xFF11283A), shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Default.Movie, contentDescription = null, tint = Color(0xFF35C9FF))
+                        Text("Create videos with ASTRA", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                        Text("Build a script and visual production plan in English or Telugu. Your work stays on this device until you choose to save or share it.", color = Color.LightGray)
+                    }
+                }
+                OutlinedTextField(
+                    value = topic, onValueChange = { topic = it }, modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Video topic (optional)") },
+                    placeholder = { Text("Leave blank and let ASTRA choose") },
+                    minLines = 2
+                )
+                Text("Language", color = Color.White)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = language == "English", onClick = { language = "English" }, label = { Text("English") })
+                    FilterChip(selected = language == "Telugu", onClick = { language = "Telugu" }, label = { Text("తెలుగు") })
+                }
+                Text("Video format", color = Color.White)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = format == "Long video", onClick = { format = "Long video"; duration = "8–10 minutes" }, label = { Text("Long video") })
+                    FilterChip(selected = format == "YouTube Short", onClick = { format = "YouTube Short"; duration = "45–60 seconds" }, label = { Text("Short") })
+                }
+                OutlinedTextField(value = duration, onValueChange = { duration = it }, label = { Text("Target duration") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                Button(
+                    onClick = { scope.launch { generateScript() } },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    else Icon(Icons.Default.Movie, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (busy) "Creating…" else "Create video script")
+                }
+                Text(status, color = if (error) Color(0xFFFF8A80) else Color(0xFF9ADCF4))
+                if (script.isNotBlank()) {
+                    HorizontalDivider(color = Color(0xFF34475A))
+                    Text("Your production script", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                    Surface(color = Color(0xFF111B2B), shape = RoundedCornerShape(14.dp)) {
+                        Text(script, Modifier.padding(14.dp), color = Color(0xFFE8F1FA))
+                    }
+                    OutlinedButton(onClick = { saveScript.launch("ASTRA-YouTube-Script.txt") }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.Download, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Save script")
+                    }
+                    Text("MP4 rendering, AI voice-over, footage generation and final video export are not included in this first Android creator screen yet.", color = Color(0xFFFFD180), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}
