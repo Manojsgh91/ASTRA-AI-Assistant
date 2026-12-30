@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -32,7 +34,12 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.OutputStream
+import java.io.File
+import java.util.Locale
+import java.util.UUID
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.concurrent.TimeUnit
 
 class YouTubeCreatorActivity : ComponentActivity() {
@@ -61,6 +68,19 @@ private fun YouTubeCreatorScreen(onBack: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Ready. Choose a topic or let ASTRA develop one.") }
     var error by remember { mutableStateOf(false) }
+    var voiceBusy by remember { mutableStateOf(false) }
+    var voiceoverFile by remember { mutableStateOf<File?>(null) }
+
+    val saveVoiceover = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")) { uri: Uri? ->
+        val source = voiceoverFile
+        if (uri != null && source != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { output -> source.inputStream().use { it.copyTo(output) } }
+                    ?: throw IllegalStateException("Could not open the selected file.")
+            }.onSuccess { status = "Voice-over audio saved to your selected location." }
+                .onFailure { status = "Audio save failed: ${it.message}" }
+        }
+    }
 
     val saveScript = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri: Uri? ->
         if (uri != null) {
@@ -204,6 +224,32 @@ Return a practical production-ready script, not advice about how to write one.
                         Spacer(Modifier.width(8.dp))
                         Text("Save script to phone")
                     }
+                    Button(
+                        onClick = {
+                            if (!voiceBusy) scope.launch {
+                                voiceBusy = true
+                                status = "Preparing voice-over with your phone's speech engine…"
+                                try {
+                                    val audio = createAstraVoiceover(context, script, language)
+                                    voiceoverFile = audio
+                                    status = "Voice-over created. Choose where to save the audio file."
+                                    saveVoiceover.launch("ASTRA-YouTube-Voiceover.wav")
+                                } catch (e: Exception) {
+                                    error = true
+                                    status = "Voice-over unavailable: ${e.message ?: "Text-to-speech failed"}. Check that a compatible voice is installed on your phone."
+                                } finally {
+                                    voiceBusy = false
+                                }
+                            }
+                        },
+                        enabled = !voiceBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (voiceBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        else Icon(Icons.Default.Movie, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (voiceBusy) "Generating voice-over…" else "Generate voice-over audio")
+                    }
                     OutlinedButton(
                         onClick = {
                             val send = Intent(Intent.ACTION_SEND).apply {
@@ -217,9 +263,65 @@ Return a practical production-ready script, not advice about how to write one.
                     ) {
                         Text("Share script")
                     }
-                    Text("Current stage: script and storyboard planning. MP4 rendering, generated voice-over and automatic footage assembly are still being developed; this screen does not yet create a finished video.", color = Color(0xFFFFD180), style = MaterialTheme.typography.bodySmall)
+                    Text("Current stage: editable script, storyboard and device-generated voice-over audio. Voice availability depends on languages installed in Android. MP4 rendering and automatic footage assembly are still being developed; this screen does not yet create a finished video.", color = Color(0xFFFFD180), style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
     }
 }
+
+ 
+private suspend fun createAstraVoiceover(context: Context, text: String, language: String): File =
+    suspendCancellableCoroutine { continuation ->
+        val output = File(context.cacheDir, "astra-voiceover-${UUID.randomUUID()}.wav")
+        val utteranceId = "astra-${UUID.randomUUID()}"
+        var engine: TextToSpeech? = null
+        var finished = false
+
+        fun fail(message: String) {
+            if (!finished && continuation.isActive) {
+                finished = true
+                engine?.shutdown()
+                continuation.resumeWithException(IllegalStateException(message))
+            }
+        }
+
+        engine = TextToSpeech(context) { initStatus ->
+            val tts = engine
+            if (initStatus != TextToSpeech.SUCCESS || tts == null) {
+                fail("Android text-to-speech could not start")
+                return@TextToSpeech
+            }
+            val locale = if (language == "Telugu") Locale("te", "IN") else Locale.US
+            if (tts.isLanguageAvailable(locale) < TextToSpeech.LANG_AVAILABLE) {
+                fail("The ${if (language == "Telugu") "Telugu" else "English"} voice is not installed or supported")
+                return@TextToSpeech
+            }
+            tts.language = locale
+            tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(id: String?) = Unit
+                override fun onDone(id: String?) {
+                    if (id == utteranceId && !finished && continuation.isActive) {
+                        finished = true
+                        tts.shutdown()
+                        continuation.resume(output)
+                    }
+                }
+                @Deprecated("Deprecated in Android API")
+                override fun onError(id: String?) {
+                    if (id == utteranceId) fail("Android speech engine failed to create the audio")
+                }
+                override fun onError(id: String?, errorCode: Int) {
+                    if (id == utteranceId) fail("Android speech engine error $errorCode")
+                }
+            })
+            val result = tts.synthesizeToFile(text, Bundle(), output, utteranceId)
+            if (result != TextToSpeech.SUCCESS) fail("Android speech engine rejected the audio request")
+        }
+
+        continuation.invokeOnCancellation {
+            engine?.stop()
+            engine?.shutdown()
+            output.delete()
+        }
+    }
