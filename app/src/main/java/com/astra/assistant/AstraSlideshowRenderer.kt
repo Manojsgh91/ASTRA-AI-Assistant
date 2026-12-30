@@ -193,3 +193,17 @@ private fun drawWrapped(
     }
     return y
 }
+
+
+/** Creates a standalone cover image for the current video or Short. */
+@OptIn(UnstableApi::class)
+internal fun createAstraThumbnail(context: Context, script: String, vertical: Boolean = false): File {
+    val title = script.lineSequence().map { it.trim().removePrefix("#").trim() }
+        .firstOrNull { it.isNotBlank() && !it.startsWith("[NARRATION]", true) }
+        ?.take(100) ?: "Your story, created with ASTRA"
+    val output = File(context.cacheDir, "astra-thumbnail-${UUID.randomUUID()}.jpg")
+    output.outputStream().use { stream ->
+        drawCard("ASTRA VIDEO", title, vertical).compress(Bitmap.CompressFormat.JPEG, 94, stream)
+    }
+    return output
+}
