@@ -1,6 +1,7 @@
 package com.astra.assistant
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -190,15 +191,33 @@ Return a practical production-ready script, not advice about how to write one.
                 if (script.isNotBlank()) {
                     HorizontalDivider(color = Color(0xFF34475A))
                     Text("Your production script", style = MaterialTheme.typography.titleLarge, color = Color.White)
-                    Surface(color = Color(0xFF111B2B), shape = RoundedCornerShape(14.dp)) {
-                        Text(script, Modifier.padding(14.dp), color = Color(0xFFE8F1FA))
-                    }
+                    OutlinedTextField(
+                        value = script,
+                        onValueChange = { script = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 12,
+                        label = { Text("Edit your script") },
+                        supportingText = { Text("Review and edit the narration and visual instructions before saving.") }
+                    )
                     OutlinedButton(onClick = { saveScript.launch("ASTRA-YouTube-Script.txt") }, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Default.Download, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text("Save script")
+                        Text("Save script to phone")
                     }
-                    Text("MP4 rendering, AI voice-over, footage generation and final video export are not included in this first Android creator screen yet.", color = Color(0xFFFFD180), style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(
+                        onClick = {
+                            val send = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, "ASTRA YouTube video script")
+                                putExtra(Intent.EXTRA_TEXT, script)
+                            }
+                            context.startActivity(Intent.createChooser(send, "Share video script"))
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Share script")
+                    }
+                    Text("Current stage: script and storyboard planning. MP4 rendering, generated voice-over and automatic footage assembly are still being developed; this screen does not yet create a finished video.", color = Color(0xFFFFD180), style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
