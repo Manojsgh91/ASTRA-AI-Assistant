@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.media3.common.util.UnstableApi
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -49,7 +50,7 @@ class YouTubeCreatorActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, UnstableApi::class)
 @Composable
 private fun YouTubeCreatorScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -70,6 +71,19 @@ private fun YouTubeCreatorScreen(onBack: () -> Unit) {
     var error by remember { mutableStateOf(false) }
     var voiceBusy by remember { mutableStateOf(false) }
     var voiceoverFile by remember { mutableStateOf<File?>(null) }
+    var videoBusy by remember { mutableStateOf(false) }
+    var videoFile by remember { mutableStateOf<File?>(null) }
+
+    val saveVideo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { uri: Uri? ->
+        val source = videoFile
+        if (uri != null && source != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { output -> source.inputStream().use { it.copyTo(output) } }
+                    ?: throw IllegalStateException("Could not open the selected video location.")
+            }.onSuccess { status = "MP4 video saved to your selected location." }
+                .onFailure { status = "Video save failed: ${it.message}" }
+        }
+    }
 
     val saveVoiceover = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")) { uri: Uri? ->
         val source = voiceoverFile
@@ -251,6 +265,36 @@ Return a practical production-ready script, not advice about how to write one.
                         Spacer(Modifier.width(8.dp))
                         Text(if (voiceBusy) "Generating voice-over…" else "Generate voice-over audio")
                     }
+                    if (voiceoverFile != null) {
+                        Button(
+                            onClick = {
+                                if (!videoBusy) scope.launch {
+                                    videoBusy = true
+                                    error = false
+                                    status = "Rendering your narrated MP4 slideshow on this phone…"
+                                    try {
+                                        val rendered = renderAstraScriptVideo(context, script, voiceoverFile!!)
+                                        videoFile = rendered
+                                        status = "MP4 created. Choose where to save your video."
+                                        saveVideo.launch("ASTRA-YouTube-Video.mp4")
+                                    } catch (e: Exception) {
+                                        error = true
+                                        status = "Video export failed: ${e.message ?: "Unknown rendering error"}"
+                                    } finally {
+                                        videoBusy = false
+                                    }
+                                }
+                            },
+                            enabled = !videoBusy,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            if (videoBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            else Icon(Icons.Default.Movie, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (videoBusy) "Rendering MP4…" else "Create narrated MP4 video")
+                        }
+                        Text("This first renderer creates a 16:9 animated-length slideshow from ASTRA title and narration cards with your generated voice-over. It does not yet add real stock footage or AI-generated scenes.", color = Color(0xFFFFD180), style = MaterialTheme.typography.bodySmall)
+                    }
                     OutlinedButton(
                         onClick = {
                             val send = Intent(Intent.ACTION_SEND).apply {
@@ -264,7 +308,7 @@ Return a practical production-ready script, not advice about how to write one.
                     ) {
                         Text("Share script")
                     }
-                    Text("Current stage: editable script, storyboard and device-generated voice-over audio. Voice availability depends on languages installed in Android. MP4 rendering and automatic footage assembly are still being developed; this screen does not yet create a finished video.", color = Color(0xFFFFD180), style = MaterialTheme.typography.bodySmall)
+                    Text("Current stage: editable script, storyboard, device-generated voice-over and a first narrated MP4 slideshow renderer. Real footage selection, AI-generated scenes and advanced editing are still future stages.", color = Color(0xFFFFD180), style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
