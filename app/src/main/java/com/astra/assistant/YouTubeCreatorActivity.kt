@@ -405,7 +405,7 @@ private fun extractAstraNarration(script: String): String {
         .map { it.groupValues[1].trim() }
         .filter { it.isNotBlank() }
         .toList()
-    return if (blocks.isNotEmpty()) blocks.joinToString("\\n\\n") else script
+    return if (blocks.isNotEmpty()) blocks.joinToString("\n\n") else script
 }
 
 private suspend fun createAstraVoiceover(context: Context, text: String, language: String): File =
