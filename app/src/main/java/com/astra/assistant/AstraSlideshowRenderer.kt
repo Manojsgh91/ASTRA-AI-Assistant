@@ -32,7 +32,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 internal suspend fun renderAstraScriptVideo(
     context: Context,
     script: String,
-    narrationFile: File
+    narrationFile: File,
+    selectedPhotoUris: List<Uri> = emptyList()
 ): File = suspendCancellableCoroutine { continuation ->
     val workDir = File(context.cacheDir, "astra-video-${UUID.randomUUID()}").apply { mkdirs() }
     val output = File(workDir, "ASTRA-YouTube-Video.mp4")
@@ -78,12 +79,21 @@ internal suspend fun renderAstraScriptVideo(
         cards += "THANK YOU FOR WATCHING" to "Subscribe for more.\nCreated with ASTRA."
         val eachDuration = (durationMs / cards.size).coerceAtLeast(3_000L)
 
-        val imageItems = cards.mapIndexed { index, card ->
+        val visualUris = mutableListOf<Uri>()
+        val titleImage = File(workDir, "title.png")
+        titleImage.outputStream().use { stream -> drawCard(cards.first().first, cards.first().second).compress(Bitmap.CompressFormat.PNG, 100, stream) }
+        visualUris += Uri.fromFile(titleImage)
+        visualUris += selectedPhotoUris
+        cards.drop(1).forEachIndexed { index, card ->
             val image = File(workDir, "slide-$index.png")
             image.outputStream().use { stream -> drawCard(card.first, card.second).compress(Bitmap.CompressFormat.PNG, 100, stream) }
+            visualUris += Uri.fromFile(image)
+        }
+        val eachVisualDuration = (durationMs / visualUris.size).coerceAtLeast(2_000L)
+        val imageItems = visualUris.mapIndexed { index, uri ->
             val item = MediaItem.Builder()
-                .setUri(Uri.fromFile(image))
-                .setImageDurationMs(if (index == cards.lastIndex) durationMs - eachDuration * index else eachDuration)
+                .setUri(uri)
+                .setImageDurationMs(if (index == visualUris.lastIndex) durationMs - eachVisualDuration * index else eachVisualDuration)
                 .build()
             EditedMediaItem.Builder(item).setFrameRate(30).build()
         }
