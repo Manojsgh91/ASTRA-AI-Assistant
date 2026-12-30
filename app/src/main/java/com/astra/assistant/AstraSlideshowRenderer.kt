@@ -78,7 +78,6 @@ internal suspend fun renderAstraScriptVideo(
             cards += (slideTitles.getOrElse(index) { "MORE TO EXPLORE" }) to text.take(520)
         }
         cards += "THANK YOU FOR WATCHING" to "Subscribe for more.\nCreated with ASTRA."
-        val eachDuration = (durationMs / cards.size).coerceAtLeast(3_000L)
 
         val visualUris = mutableListOf<Uri>()
         val titleImage = File(workDir, "title.png")
@@ -175,7 +174,7 @@ private fun drawWrapped(
 ): Float {
     var y = startY
     var lineCount = 0
-    text.split("\\n").forEach { paragraph ->
+    text.split("\n").forEach { paragraph ->
         var remaining = paragraph.trim()
         while (remaining.isNotEmpty() && lineCount < maxLines) {
             val count = paint.breakText(remaining, true, maxWidth, null)
