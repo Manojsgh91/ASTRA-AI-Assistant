@@ -111,7 +111,7 @@ private fun YouTubeCreatorScreen(onBack: () -> Unit) {
             runCatching {
                 context.contentResolver.openOutputStream(uri)?.use { output -> source.inputStream().use { it.copyTo(output) } }
                     ?: throw IllegalStateException("Could not open the selected subtitle location.")
-            }.onSuccess { status = "SRT subtitles saved. You can upload this caption file with your video." }
+            }.onSuccess { status = "SRT subtitles saved. Timings are estimated from narration length; review them before upload." }
                 .onFailure { status = "Subtitle save failed: ${it.message}" }
         }
     }
@@ -306,7 +306,7 @@ Return a practical production-ready script, not advice about how to write one.
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("Create timed subtitle file (.srt)")
+                            Text("Create timed subtitle file (.srt, estimated timing)")
                         }
                         Button(
                             onClick = {
@@ -427,7 +427,10 @@ private fun createAstraSrt(context: Context, script: String, audioFile: File): F
     val narration = extractAstraNarration(script)
     val sentences = narration.split(Regex("(?<=[.!?。！？])\\s+"))
         .map { it.trim() }.filter { it.isNotBlank() }
-    require(sentences.isNotEmpty()) { "There is no narration text to caption." }
+    val captionLines = sentences.flatMap { sentence ->
+        sentence.split(Regex("\\s+")).chunked(10).map { it.joinToString(" ") }
+    }
+    require(captionLines.isNotEmpty()) { "There is no narration text to caption." }
 
     val retriever = MediaMetadataRetriever()
     val durationMs = try {
@@ -439,9 +442,9 @@ private fun createAstraSrt(context: Context, script: String, audioFile: File): F
     }
     require(durationMs > 0L) { "Voice-over audio has no readable duration." }
 
-    val totalWords = sentences.sumOf { it.split(Regex("\\s+")).size }.coerceAtLeast(1)
+    val totalWords = captionLines.sumOf { it.split(Regex("\\s+")).size }.coerceAtLeast(1)
     var cursor = 0L
-    val entries = sentences.mapIndexed { index, sentence ->
+    val entries = captionLines.mapIndexed { index, sentence ->
         val words = sentence.split(Regex("\\s+")).size
         val end = if (index == sentences.lastIndex) durationMs else
             (cursor + (durationMs * words.toDouble() / totalWords).toLong()).coerceAtMost(durationMs)
