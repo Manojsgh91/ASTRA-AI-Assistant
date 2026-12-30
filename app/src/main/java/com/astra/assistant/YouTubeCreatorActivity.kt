@@ -77,6 +77,7 @@ private fun YouTubeCreatorScreen(onBack: () -> Unit) {
     var videoFile by remember { mutableStateOf<File?>(null) }
     var selectedPhotos by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var subtitleFile by remember { mutableStateOf<File?>(null) }
+    var thumbnailFile by remember { mutableStateOf<File?>(null) }
 
     val saveVideo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { uri: Uri? ->
         val source = videoFile
@@ -102,6 +103,17 @@ private fun YouTubeCreatorScreen(onBack: () -> Unit) {
                     ?: throw IllegalStateException("Could not open the selected file.")
             }.onSuccess { status = "Voice-over audio saved to your selected location." }
                 .onFailure { status = "Audio save failed: ${it.message}" }
+        }
+    }
+
+    val saveThumbnail = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/jpeg")) { uri: Uri? ->
+        val source = thumbnailFile
+        if (uri != null && source != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { output -> source.inputStream().use { it.copyTo(output) } }
+                    ?: throw IllegalStateException("Could not open the selected thumbnail location.")
+            }.onSuccess { status = "Video thumbnail saved as a JPEG image." }
+                .onFailure { status = "Thumbnail save failed: ${it.message}" }
         }
     }
 
@@ -264,6 +276,20 @@ Return a practical production-ready script, not advice about how to write one.
                         label = { Text("Edit your script") },
                         supportingText = { Text("Review and edit the narration and visual instructions before saving.") }
                     )
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                thumbnailFile = createAstraThumbnail(context, script, format == "YouTube Short")
+                                saveThumbnail.launch("ASTRA-YouTube-Thumbnail.jpg")
+                            }.onFailure {
+                                error = true
+                                status = "Could not create thumbnail: ${it.message}"
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Create video thumbnail image")
+                    }
                     OutlinedButton(onClick = { saveScript.launch("ASTRA-YouTube-Script.txt") }, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Default.Download, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
