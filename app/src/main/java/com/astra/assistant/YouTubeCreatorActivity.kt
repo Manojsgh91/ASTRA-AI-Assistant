@@ -446,14 +446,14 @@ private fun createAstraSrt(context: Context, script: String, audioFile: File): F
     var cursor = 0L
     val entries = captionLines.mapIndexed { index, sentence ->
         val words = sentence.split(Regex("\\s+")).size
-        val end = if (index == sentences.lastIndex) durationMs else
+        val end = if (index == captionLines.lastIndex) durationMs else
             (cursor + (durationMs * words.toDouble() / totalWords).toLong()).coerceAtMost(durationMs)
         val entry = "${index + 1}\\n${formatSrtTime(cursor)} --> ${formatSrtTime(end)}\\n${sentence}\\n"
         cursor = end
         entry
     }
     return File(context.cacheDir, "ASTRA-YouTube-Captions.srt").apply {
-        writeText(entries.joinToString("\\n"), Charsets.UTF_8)
+        writeText(entries.joinToString("\n"), Charsets.UTF_8)
     }
 }
 
