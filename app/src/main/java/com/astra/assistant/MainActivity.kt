@@ -1359,6 +1359,14 @@ fun AstraScreen(
                             leadingIcon = { Icon(Icons.Default.Chat, contentDescription = null) }
                         )
                         DropdownMenuItem(
+                            text = { Text("YouTube Creator") },
+                            onClick = {
+                                context.startActivity(Intent(context, YouTubeCreatorActivity::class.java))
+                                menuExpanded = false
+                            },
+                            leadingIcon = { Icon(Icons.Default.Cloud, contentDescription = null) }
+                        )
+                        DropdownMenuItem(
                             text = { Text("All conversations") },
                             onClick = { showConversationPicker = true; menuExpanded = false }
                         )
