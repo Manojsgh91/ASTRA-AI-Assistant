@@ -9,7 +9,6 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.media.MediaMetadataRetriever
 import android.net.Uri
-import androidx.core.graphics.ColorUtils
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Composition
@@ -81,7 +80,7 @@ internal suspend fun renderAstraScriptVideo(
 
         val imageItems = cards.mapIndexed { index, card ->
             val image = File(workDir, "slide-$index.png")
-            drawCard(card.first, card.second).compress(Bitmap.CompressFormat.PNG, 100, image.outputStream())
+            image.outputStream().use { stream -> drawCard(card.first, card.second).compress(Bitmap.CompressFormat.PNG, 100, stream) }
             val item = MediaItem.Builder()
                 .setUri(Uri.fromFile(image))
                 .setImageDurationMs(if (index == cards.lastIndex) durationMs - eachDuration * index else eachDuration)
@@ -131,7 +130,6 @@ private fun drawCard(heading: String, body: String): Bitmap {
         color = 0xFF8EDFFF.toInt()
         textSize = 27f
         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-        letterSpacing = 0.12f
     }
     canvas.drawText("ASTRA  •  YOUTUBE CREATOR", 130f, 112f, brand)
 
