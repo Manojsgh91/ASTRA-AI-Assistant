@@ -448,7 +448,7 @@ private fun createAstraSrt(context: Context, script: String, audioFile: File): F
         val words = sentence.split(Regex("\\s+")).size
         val end = if (index == captionLines.lastIndex) durationMs else
             (cursor + (durationMs * words.toDouble() / totalWords).toLong()).coerceAtMost(durationMs)
-        val entry = "${index + 1}\\n${formatSrtTime(cursor)} --> ${formatSrtTime(end)}\\n${sentence}\\n"
+        val entry = "${index + 1}\n${formatSrtTime(cursor)} --> ${formatSrtTime(end)}\n${sentence}\n"
         cursor = end
         entry
     }
