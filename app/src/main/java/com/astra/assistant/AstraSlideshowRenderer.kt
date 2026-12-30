@@ -33,7 +33,8 @@ internal suspend fun renderAstraScriptVideo(
     context: Context,
     script: String,
     narrationFile: File,
-    selectedPhotoUris: List<Uri> = emptyList()
+    selectedPhotoUris: List<Uri> = emptyList(),
+    vertical: Boolean = false
 ): File = suspendCancellableCoroutine { continuation ->
     val workDir = File(context.cacheDir, "astra-video-${UUID.randomUUID()}").apply { mkdirs() }
     val output = File(workDir, "ASTRA-YouTube-Video.mp4")
@@ -81,12 +82,12 @@ internal suspend fun renderAstraScriptVideo(
 
         val visualUris = mutableListOf<Uri>()
         val titleImage = File(workDir, "title.png")
-        titleImage.outputStream().use { stream -> drawCard(cards.first().first, cards.first().second).compress(Bitmap.CompressFormat.PNG, 100, stream) }
+        titleImage.outputStream().use { stream -> drawCard(cards.first().first, cards.first().second, vertical).compress(Bitmap.CompressFormat.PNG, 100, stream) }
         visualUris += Uri.fromFile(titleImage)
         visualUris += selectedPhotoUris
         cards.drop(1).forEachIndexed { index, card ->
             val image = File(workDir, "slide-$index.png")
-            image.outputStream().use { stream -> drawCard(card.first, card.second).compress(Bitmap.CompressFormat.PNG, 100, stream) }
+            image.outputStream().use { stream -> drawCard(card.first, card.second, vertical).compress(Bitmap.CompressFormat.PNG, 100, stream) }
             visualUris += Uri.fromFile(image)
         }
         val eachVisualDuration = (durationMs / visualUris.size).coerceAtLeast(500L)
@@ -125,9 +126,10 @@ internal suspend fun renderAstraScriptVideo(
     continuation.invokeOnCancellation { transformer?.cancel() }
 }
 
-private fun drawCard(heading: String, body: String): Bitmap {
-    val width = 1280
-    val height = 720
+private fun drawCard(heading: String, body: String, vertical: Boolean): Bitmap {
+    val width = if (vertical) 720 else 1280
+    val height = if (vertical) 1280 else 720
+    val left = if (vertical) 64f else 130f
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     val background = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -135,29 +137,29 @@ private fun drawCard(heading: String, body: String): Bitmap {
     }
     canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), background)
     val accent = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF35C9FF.toInt() }
-    canvas.drawRoundRect(86f, 100f, 100f, 620f, 7f, 7f, accent)
+    canvas.drawRoundRect(left - 28f, 110f, left - 16f, height - 110f, 7f, 7f, accent)
     val brand = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFF8EDFFF.toInt()
-        textSize = 27f
+        textSize = if (vertical) 20f else 27f
         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
     }
-    canvas.drawText("ASTRA  •  YOUTUBE CREATOR", 130f, 112f, brand)
+    canvas.drawText("ASTRA  •  YOUTUBE CREATOR", left, 112f, brand)
 
     val headingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.WHITE
-        textSize = 54f
+        textSize = if (vertical) 42f else 54f
         typeface = Typeface.create("sans-serif", Typeface.BOLD)
     }
-    var y = 220f
-    y = drawWrapped(canvas, heading, 130f, y, 1020f, headingPaint, 66f)
+    var y = if (vertical) 300f else 220f
+    y = drawWrapped(canvas, heading, left, y, width - left * 2f, headingPaint, if (vertical) 58f else 66f, if (vertical) 5 else 3)
     val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFE0EAF5.toInt()
-        textSize = 34f
+        textSize = if (vertical) 29f else 34f
         typeface = Typeface.create("sans-serif", Typeface.NORMAL)
     }
-    drawWrapped(canvas, body, 130f, y + 35f, 1010f, bodyPaint, 48f, maxLines = 7)
-    val footer = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF8AA6C0.toInt(); textSize = 22f }
-    canvas.drawText("A STORY BUILT WITH ASTRA", 130f, 660f, footer)
+    drawWrapped(canvas, body, left, y + 35f, width - left * 2f, bodyPaint, if (vertical) 43f else 48f, if (vertical) 12 else 7)
+    val footer = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF8AA6C0.toInt(); textSize = if (vertical) 18f else 22f }
+    canvas.drawText("A STORY BUILT WITH ASTRA", left, height - 55f, footer)
     return bitmap
 }
 
