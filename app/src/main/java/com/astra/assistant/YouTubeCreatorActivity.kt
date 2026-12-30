@@ -9,6 +9,7 @@ import android.speech.tts.UtteranceProgressListener
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -73,6 +74,7 @@ private fun YouTubeCreatorScreen(onBack: () -> Unit) {
     var voiceoverFile by remember { mutableStateOf<File?>(null) }
     var videoBusy by remember { mutableStateOf(false) }
     var videoFile by remember { mutableStateOf<File?>(null) }
+    var selectedPhotos by remember { mutableStateOf<List<Uri>>(emptyList()) }
 
     val saveVideo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { uri: Uri? ->
         val source = videoFile
@@ -83,6 +85,11 @@ private fun YouTubeCreatorScreen(onBack: () -> Unit) {
             }.onSuccess { status = "MP4 video saved to your selected location." }
                 .onFailure { status = "Video save failed: ${it.message}" }
         }
+    }
+
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(12)) { uris ->
+        selectedPhotos = uris
+        status = if (uris.isEmpty()) "No photos selected." else "${uris.size} photos added to your video storyboard."
     }
 
     val saveVoiceover = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")) { uri: Uri? ->
@@ -265,6 +272,14 @@ Return a practical production-ready script, not advice about how to write one.
                         Spacer(Modifier.width(8.dp))
                         Text(if (voiceBusy) "Generating voice-over…" else "Generate voice-over audio")
                     }
+                    OutlinedButton(
+                        onClick = {
+                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (selectedPhotos.isEmpty()) "Add photos from phone (optional)" else "Change photos (${selectedPhotos.size} selected)")
+                    }
                     if (voiceoverFile != null) {
                         Button(
                             onClick = {
@@ -273,7 +288,7 @@ Return a practical production-ready script, not advice about how to write one.
                                     error = false
                                     status = "Rendering your narrated MP4 slideshow on this phone…"
                                     try {
-                                        val rendered = renderAstraScriptVideo(context, script, voiceoverFile!!)
+                                        val rendered = renderAstraScriptVideo(context, script, voiceoverFile!!, selectedPhotos)
                                         videoFile = rendered
                                         status = "MP4 created. Choose where to save your video."
                                         saveVideo.launch("ASTRA-YouTube-Video.mp4")
@@ -293,7 +308,7 @@ Return a practical production-ready script, not advice about how to write one.
                             Spacer(Modifier.width(8.dp))
                             Text(if (videoBusy) "Rendering MP4…" else "Create narrated MP4 video")
                         }
-                        Text("This first renderer creates a 16:9 animated-length slideshow from ASTRA title and narration cards with your generated voice-over. It does not yet add real stock footage or AI-generated scenes.", color = Color(0xFFFFD180), style = MaterialTheme.typography.bodySmall)
+                        Text("This first renderer creates a 16:9 slideshow from ASTRA title and narration cards, your selected phone photos, and generated voice-over. It does not yet add stock footage or AI-generated scenes.", color = Color(0xFFFFD180), style = MaterialTheme.typography.bodySmall)
                     }
                     OutlinedButton(
                         onClick = {
