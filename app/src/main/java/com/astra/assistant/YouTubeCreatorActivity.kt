@@ -288,7 +288,7 @@ Return a practical production-ready script, not advice about how to write one.
                                     error = false
                                     status = "Rendering your narrated MP4 slideshow on this phone…"
                                     try {
-                                        val rendered = renderAstraScriptVideo(context, script, voiceoverFile!!, selectedPhotos)
+                                        val rendered = renderAstraScriptVideo(context, script, voiceoverFile!!, selectedPhotos, format == "YouTube Short")
                                         videoFile = rendered
                                         status = "MP4 created. Choose where to save your video."
                                         saveVideo.launch("ASTRA-YouTube-Video.mp4")
@@ -308,7 +308,7 @@ Return a practical production-ready script, not advice about how to write one.
                             Spacer(Modifier.width(8.dp))
                             Text(if (videoBusy) "Rendering MP4…" else "Create narrated MP4 video")
                         }
-                        Text("This first renderer creates a 16:9 slideshow from ASTRA title and narration cards, your selected phone photos, and generated voice-over. It does not yet add stock footage or AI-generated scenes.", color = Color(0xFFFFD180), style = MaterialTheme.typography.bodySmall)
+                        Text("The renderer exports 16:9 for long videos and vertical 9:16 for Shorts, using ASTRA title and narration cards, selected phone photos, and generated voice-over. It does not yet add stock footage or AI-generated scenes.", color = Color(0xFFFFD180), style = MaterialTheme.typography.bodySmall)
                     }
                     OutlinedButton(
                         onClick = {
