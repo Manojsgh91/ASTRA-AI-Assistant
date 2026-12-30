@@ -248,7 +248,17 @@ Return a practical production-ready script, not advice about how to write one.
                     Text("Your production script", style = MaterialTheme.typography.titleLarge, color = Color.White)
                     OutlinedTextField(
                         value = script,
-                        onValueChange = { script = it },
+                        onValueChange = { updated ->
+                            if (updated != script) {
+                                voiceoverFile?.delete()
+                                videoFile?.delete()
+                                subtitleFile?.delete()
+                                voiceoverFile = null
+                                videoFile = null
+                                subtitleFile = null
+                            }
+                            script = updated
+                        },
                         modifier = Modifier.fillMaxWidth(),
                         minLines = 12,
                         label = { Text("Edit your script") },
@@ -318,7 +328,12 @@ Return a practical production-ready script, not advice about how to write one.
                                         val rendered = renderAstraScriptVideo(context, script, voiceoverFile!!, selectedPhotos, format == "YouTube Short")
                                         videoFile = rendered
                                         status = "MP4 created. Choose where to save your video."
-                                        saveVideo.launch("ASTRA-YouTube-Video.mp4")
+                                        val baseName = (topic.ifBlank { "ASTRA-YouTube-Video" })
+                                            .take(60)
+                                            .replace(Regex("[^A-Za-z0-9_-]+"), "-")
+                                            .trim('-')
+                                            .ifBlank { "ASTRA-YouTube-Video" }
+                                        saveVideo.launch("$baseName.mp4")
                                     } catch (e: Exception) {
                                         error = true
                                         status = "Video export failed: ${e.message ?: "Unknown rendering error"}"
