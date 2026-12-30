@@ -106,6 +106,7 @@ Target duration: $duration
 Topic: ${topic.ifBlank { "Choose a timely, evergreen topic suitable for a broad audience. State the chosen topic first." }}
 Requirements:
 - Start with a compelling title, audience, and a strong 10-second hook.
+- Put every spoken sentence inside [NARRATION] and [/NARRATION] markers; keep visual directions and production notes outside those markers.
 - Provide a natural spoken narration with clear section headings and approximate timestamps.
 - Include a visual plan for every section (what footage, image, or on-screen text should appear).
 - Add on-screen captions, transitions, and background-music mood suggestions.
@@ -230,7 +231,7 @@ Return a practical production-ready script, not advice about how to write one.
                                 voiceBusy = true
                                 status = "Preparing voice-over with your phone's speech engine…"
                                 try {
-                                    val audio = createAstraVoiceover(context, script, language)
+                                    val audio = createAstraVoiceover(context, extractAstraNarration(script), language)
                                     voiceoverFile = audio
                                     status = "Voice-over created. Choose where to save the audio file."
                                     saveVoiceover.launch("ASTRA-YouTube-Voiceover.wav")
@@ -271,6 +272,15 @@ Return a practical production-ready script, not advice about how to write one.
 }
 
  
+private fun extractAstraNarration(script: String): String {
+    val blocks = Regex("\\[NARRATION\\](.*?)\\[/NARRATION\\]", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        .findAll(script)
+        .map { it.groupValues[1].trim() }
+        .filter { it.isNotBlank() }
+        .toList()
+    return if (blocks.isNotEmpty()) blocks.joinToString("\\n\\n") else script
+}
+
 private suspend fun createAstraVoiceover(context: Context, text: String, language: String): File =
     suspendCancellableCoroutine { continuation ->
         val output = File(context.cacheDir, "astra-voiceover-${UUID.randomUUID()}.wav")
