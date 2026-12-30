@@ -89,7 +89,7 @@ internal suspend fun renderAstraScriptVideo(
             image.outputStream().use { stream -> drawCard(card.first, card.second).compress(Bitmap.CompressFormat.PNG, 100, stream) }
             visualUris += Uri.fromFile(image)
         }
-        val eachVisualDuration = (durationMs / visualUris.size).coerceAtLeast(2_000L)
+        val eachVisualDuration = (durationMs / visualUris.size).coerceAtLeast(500L)
         val imageItems = visualUris.mapIndexed { index, uri ->
             val item = MediaItem.Builder()
                 .setUri(uri)
