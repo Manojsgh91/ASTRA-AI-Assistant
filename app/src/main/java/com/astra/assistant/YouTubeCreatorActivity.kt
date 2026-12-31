@@ -86,7 +86,7 @@ private fun YouTubeCreatorScreen(onBack: () -> Unit) {
     var voiceoverFile by remember { mutableStateOf<File?>(null) }
     var videoBusy by remember { mutableStateOf(false) }
     var videoFile by remember { mutableStateOf<File?>(null) }
-    var selectedPhotos by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var selectedPhotos by remember { mutableStateOf(draftPrefs.getStringSet("photo_uris", emptySet()).orEmpty().mapNotNull { value -> runCatching { Uri.parse(value) }.getOrNull() }) }
     var subtitleFile by remember { mutableStateOf<File?>(null) }
     var thumbnailFile by remember { mutableStateOf<File?>(null) }
 
@@ -102,8 +102,14 @@ private fun YouTubeCreatorScreen(onBack: () -> Unit) {
     }
 
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(12)) { uris ->
-        selectedPhotos = uris
-        status = if (uris.isEmpty()) "No photos selected." else "${uris.size} photos added to your video storyboard."
+        val accepted = uris.take(12).onEach { uri ->
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        }
+        selectedPhotos = accepted
+        draftPrefs.edit().putStringSet("photo_uris", accepted.map { it.toString() }.toSet()).apply()
+        status = if (accepted.isEmpty()) "No photos selected." else "${accepted.size} photos added and saved with this draft."
     }
 
     val saveVoiceover = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")) { uri: Uri? ->
