@@ -1359,6 +1359,13 @@ fun AstraScreen(
                             leadingIcon = { Icon(Icons.Default.Chat, contentDescription = null) }
                         )
                         DropdownMenuItem(
+                            text = { Text("Reminders") },
+                            onClick = {
+                                context.startActivity(Intent(context, ReminderActivity::class.java))
+                                menuExpanded = false
+                            }
+                        )
+                        DropdownMenuItem(
                             text = { Text("YouTube Creator") },
                             onClick = {
                                 context.startActivity(Intent(context, YouTubeCreatorActivity::class.java))
