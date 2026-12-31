@@ -2,6 +2,9 @@ package com.astra.assistant
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -83,7 +86,11 @@ internal suspend fun renderAstraScriptVideo(
         val titleImage = File(workDir, "title.png")
         titleImage.outputStream().use { stream -> drawCard(cards.first().first, cards.first().second, vertical).compress(Bitmap.CompressFormat.PNG, 100, stream) }
         visualUris += Uri.fromFile(titleImage)
-        visualUris += selectedPhotoUris
+        selectedPhotoUris.forEachIndexed { index, photoUri ->
+            val normalized = File(workDir, "photo-$index.jpg")
+            normalizeAstraPhoto(context, photoUri, normalized, vertical)
+            visualUris += Uri.fromFile(normalized)
+        }
         cards.drop(1).forEachIndexed { index, card ->
             val image = File(workDir, "slide-$index.png")
             image.outputStream().use { stream -> drawCard(card.first, card.second, vertical).compress(Bitmap.CompressFormat.PNG, 100, stream) }
@@ -126,9 +133,11 @@ internal suspend fun renderAstraScriptVideo(
 }
 
 private fun drawCard(heading: String, body: String, vertical: Boolean): Bitmap {
-    val width = if (vertical) 720 else 1280
-    val height = if (vertical) 1280 else 720
-    val left = if (vertical) 64f else 130f
+    // Native 1080p frames: 1920×1080 landscape or 1080×1920 vertical.
+    val width = if (vertical) 1080 else 1920
+    val height = if (vertical) 1920 else 1080
+    val scale = width / 1280f
+    val left = if (vertical) 72f * scale else 130f * scale
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     val background = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -136,29 +145,29 @@ private fun drawCard(heading: String, body: String, vertical: Boolean): Bitmap {
     }
     canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), background)
     val accent = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF35C9FF.toInt() }
-    canvas.drawRoundRect(left - 28f, 110f, left - 16f, height - 110f, 7f, 7f, accent)
+    canvas.drawRoundRect(left - 28f * scale, 110f * scale, left - 16f * scale, height - 110f * scale, 7f * scale, 7f * scale, accent)
     val brand = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFF8EDFFF.toInt()
-        textSize = if (vertical) 20f else 27f
+        textSize = (if (vertical) 20f else 27f) * scale
         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
     }
-    canvas.drawText("ASTRA  •  YOUTUBE CREATOR", left, 112f, brand)
+    canvas.drawText("ASTRA  •  YOUTUBE CREATOR", left, 112f * scale, brand)
 
     val headingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.WHITE
-        textSize = if (vertical) 42f else 54f
+        textSize = (if (vertical) 42f else 54f) * scale
         typeface = Typeface.create("sans-serif", Typeface.BOLD)
     }
-    var y = if (vertical) 300f else 220f
-    y = drawWrapped(canvas, heading, left, y, width - left * 2f, headingPaint, if (vertical) 58f else 66f, if (vertical) 5 else 3)
+    var y = (if (vertical) 300f else 220f) * scale
+    y = drawWrapped(canvas, heading, left, y, width - left * 2f, headingPaint, (if (vertical) 58f else 66f) * scale, if (vertical) 5 else 3)
     val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFE0EAF5.toInt()
-        textSize = if (vertical) 29f else 34f
+        textSize = (if (vertical) 29f else 34f) * scale
         typeface = Typeface.create("sans-serif", Typeface.NORMAL)
     }
-    drawWrapped(canvas, body, left, y + 35f, width - left * 2f, bodyPaint, if (vertical) 43f else 48f, if (vertical) 12 else 7)
-    val footer = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF8AA6C0.toInt(); textSize = if (vertical) 18f else 22f }
-    canvas.drawText("A STORY BUILT WITH ASTRA", left, height - 55f, footer)
+    drawWrapped(canvas, body, left, y + 35f * scale, width - left * 2f, bodyPaint, (if (vertical) 43f else 48f) * scale, if (vertical) 12 else 7)
+    val footer = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF8AA6C0.toInt(); textSize = (if (vertical) 18f else 22f) * scale }
+    canvas.drawText("A STORY BUILT WITH ASTRA", left, height - 55f * scale, footer)
     return bitmap
 }
 
@@ -194,6 +203,43 @@ private fun drawWrapped(
     return y
 }
 
+
+/**
+ * Normalises user photos to the video's exact 1080p canvas before export.
+ * This avoids mixed source dimensions/aspect ratios breaking a slideshow.
+ */
+private fun normalizeAstraPhoto(context: Context, uri: Uri, output: File, vertical: Boolean) {
+    val targetWidth = if (vertical) 1080 else 1920
+    val targetHeight = if (vertical) 1920 else 1080
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        ?: throw IllegalStateException("Could not open one of the selected photos.")
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IllegalStateException("A selected photo could not be decoded.")
+    var sample = 1
+    while (bounds.outWidth / (sample * 2) >= targetWidth && bounds.outHeight / (sample * 2) >= targetHeight) sample *= 2
+    val options = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888 }
+    val bitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+        ?: throw IllegalStateException("Could not decode one of the selected photos.")
+    try {
+        val frame = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(frame)
+        canvas.drawColor(android.graphics.Color.BLACK)
+        val sourceRatio = bitmap.width.toFloat() / bitmap.height
+        val targetRatio = targetWidth.toFloat() / targetHeight
+        val source = if (sourceRatio > targetRatio) {
+            val cropWidth = bitmap.height * targetRatio
+            Rect(((bitmap.width - cropWidth) / 2).toInt(), 0, ((bitmap.width + cropWidth) / 2).toInt(), bitmap.height)
+        } else {
+            val cropHeight = bitmap.width / targetRatio
+            Rect(0, ((bitmap.height - cropHeight) / 2).toInt(), bitmap.width, ((bitmap.height + cropHeight) / 2).toInt())
+        }
+        canvas.drawBitmap(bitmap, source, RectF(0f, 0f, targetWidth.toFloat(), targetHeight.toFloat()), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        output.outputStream().use { frame.compress(Bitmap.CompressFormat.JPEG, 93, it) }
+        frame.recycle()
+    } finally {
+        bitmap.recycle()
+    }
+}
 
 /** Creates a standalone cover image for the current video or Short. */
 @OptIn(UnstableApi::class)
