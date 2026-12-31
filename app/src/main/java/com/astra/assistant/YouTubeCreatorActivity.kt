@@ -307,6 +307,27 @@ Return a practical production-ready script, not advice about how to write one.
                     ) {
                         Text("Create video thumbnail image")
                     }
+                    OutlinedButton(
+                        onClick = {
+                            voiceoverFile?.delete()
+                            videoFile?.delete()
+                            subtitleFile?.delete()
+                            thumbnailFile?.delete()
+                            voiceoverFile = null
+                            videoFile = null
+                            subtitleFile = null
+                            thumbnailFile = null
+                            topic = ""
+                            script = ""
+                            selectedPhotos = emptyList()
+                            draftPrefs.edit().clear().apply()
+                            status = "New video project started. Your previous draft was cleared from this device."
+                            error = false
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Start a new video project")
+                    }
                     OutlinedButton(onClick = { saveScript.launch("ASTRA-YouTube-Script.txt") }, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Default.Download, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
