@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.media.MediaMetadataRetriever
 import android.os.Bundle
+import android.util.Xml
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.activity.ComponentActivity
@@ -38,6 +39,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.StringReader
 import java.util.Locale
 import java.util.UUID
 import kotlin.coroutines.resume
@@ -51,6 +53,51 @@ class YouTubeCreatorActivity : ComponentActivity() {
         setContent { YouTubeCreatorScreen(onBack = { finish() }) }
     }
 }
+
+
+private suspend fun fetchAstraGoogleTrends(client: OkHttpClient, geo: String): List<Pair<String, String>> =
+    withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url("https://trends.google.com/trending/rss?geo=$geo")
+            .header("User-Agent", "Mozilla/5.0 ASTRA Android")
+            .get()
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IllegalStateException("Google Trends returned HTTP ${response.code}")
+            val xml = response.body?.string().orEmpty()
+            if (xml.isBlank()) throw IllegalStateException("Google Trends returned an empty feed")
+            val parser = Xml.newPullParser().apply {
+                setFeature(org.xmlpull.v1.XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
+                setInput(StringReader(xml))
+            }
+            val results = mutableListOf<Pair<String, String>>()
+            var event = parser.eventType
+            while (event != org.xmlpull.v1.XmlPullParser.END_DOCUMENT && results.size < 10) {
+                if (event == org.xmlpull.v1.XmlPullParser.START_TAG && parser.name == "item") {
+                    var title = ""
+                    var traffic = ""
+                    var depth = 1
+                    while (depth > 0) {
+                        event = parser.next()
+                        if (event == org.xmlpull.v1.XmlPullParser.START_TAG) {
+                            depth++
+                            when (parser.name.substringAfter(':')) {
+                                "title" -> if (title.isBlank()) title = parser.nextText().trim()
+                                "approx_traffic" -> traffic = parser.nextText().trim()
+                            }
+                            if (event == org.xmlpull.v1.XmlPullParser.START_TAG && parser.name == "item") depth++
+                        } else if (event == org.xmlpull.v1.XmlPullParser.END_TAG) {
+                            if (parser.name == "item") depth--
+                            else if (depth > 0) depth--
+                        }
+                    }
+                    if (title.isNotBlank()) results.add(title to traffic)
+                }
+                event = parser.next()
+            }
+            results
+        }
+    }
 
 @OptIn(ExperimentalMaterial3Api::class, UnstableApi::class)
 @Composable
@@ -69,6 +116,8 @@ private fun YouTubeCreatorScreen(onBack: () -> Unit) {
     var format by remember { mutableStateOf(draftPrefs.getString("format", "Long video") ?: "Long video") }
     var duration by remember { mutableStateOf(draftPrefs.getString("duration", "8–10 minutes") ?: "8–10 minutes") }
     var script by remember { mutableStateOf(draftPrefs.getString("script", "").orEmpty()) }
+    var trends by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var trendsBusy by remember { mutableStateOf(false) }
 
     LaunchedEffect(topic, language, format, duration, script) {
         draftPrefs.edit()
@@ -166,7 +215,7 @@ Create a complete, original YouTube video production script.
 Language: $language
 Format: $format
 Target duration: $duration
-Topic: ${topic.ifBlank { "Choose a timely, evergreen topic suitable for a broad audience. State the chosen topic first." }}
+Topic: ${topic.ifBlank { if (trends.isNotEmpty()) "Choose the strongest relevant topic from these current Google Trends search signals: " + trends.joinToString("; ") { "${it.first} (${it.second} approximate searches)" } + ". Explain why it is suitable, and verify current facts before scripting." else "Choose a timely, evergreen topic suitable for a broad audience. State the chosen topic first." }}
 Requirements:
 - Start with a compelling title, audience, and a strong 10-second hook.
 - Put every spoken sentence inside [NARRATION] and [/NARRATION] markers; keep visual directions and production notes outside those markers.
@@ -250,6 +299,47 @@ Return a practical production-ready script, not advice about how to write one.
                     placeholder = { Text("Leave blank and let ASTRA choose") },
                     minLines = 2
                 )
+                OutlinedButton(
+                    onClick = {
+                        if (!trendsBusy) scope.launch {
+                            trendsBusy = true
+                            status = "Checking current Google Trends signals for the UK and India…"
+                            error = false
+                            try {
+                                val uk = fetchAstraGoogleTrends(client, "GB").map { Triple("UK", it.first, it.second) }
+                                val india = fetchAstraGoogleTrends(client, "IN").map { Triple("India", it.first, it.second) }
+                                trends = (uk + india).map { "${it.first} • ${it.second}" to it.third }
+                                status = "Loaded ${trends.size} current Google search trends. These are search-interest signals, not YouTube view counts."
+                            } catch (e: Exception) {
+                                error = true
+                                status = "Trend research unavailable: ${e.message ?: "Network error"}. You can still enter a topic manually."
+                            } finally {
+                                trendsBusy = false
+                            }
+                        }
+                    },
+                    enabled = !trendsBusy,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (trendsBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (trendsBusy) "Researching trends…" else "Find current trending topics")
+                }
+                if (trends.isNotEmpty()) {
+                    Text("Current search trends — tap one to use it", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                    trends.forEach { (label, traffic) ->
+                        TextButton(
+                            onClick = {
+                                topic = label.substringAfter(" • ")
+                                status = "Selected trend: ${topic}. Create your script when ready."
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("$label  ·  $traffic searches", color = Color(0xFF9ADCF4))
+                        }
+                    }
+                    Text("Google Trends reports approximate search traffic. It does not guarantee that a topic is trending on YouTube or will get views.", color = Color(0xFFFFD180), style = MaterialTheme.typography.bodySmall)
+                }
                 Text("Language", color = Color.White)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = language == "English", onClick = { language = "English" }, label = { Text("English") })
