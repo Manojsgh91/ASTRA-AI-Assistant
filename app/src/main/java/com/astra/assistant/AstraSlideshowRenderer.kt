@@ -114,8 +114,30 @@ internal suspend fun renderAstraScriptVideo(
             .addListener(object : Transformer.Listener {
                 override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                     if (!finished && continuation.isActive) {
-                        finished = true
-                        continuation.resume(output)
+                        try {
+                            val retriever = MediaMetadataRetriever()
+                            val dimensions = try {
+                                retriever.setDataSource(output.absolutePath)
+                                val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
+                                val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
+                                width to height
+                            } finally {
+                                retriever.release()
+                            }
+                            val expected = if (vertical) 1080 to 1920 else 1920 to 1080
+                            if (dimensions != expected) {
+                                fail(IllegalStateException(
+                                    "Export completed at ${dimensions.first}×${dimensions.second}; expected ${expected.first}×${expected.second}. Please try again or use fewer photos."
+                                ))
+                            } else if (!output.isFile || output.length() <= 0L) {
+                                fail(IllegalStateException("The MP4 export finished without a valid video file."))
+                            } else {
+                                finished = true
+                                continuation.resume(output)
+                            }
+                        } catch (e: Exception) {
+                            fail(e)
+                        }
                     }
                 }
 
