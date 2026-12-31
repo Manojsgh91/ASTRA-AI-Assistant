@@ -76,19 +76,14 @@ private suspend fun fetchAstraGoogleTrends(client: OkHttpClient, geo: String): L
                 if (event == org.xmlpull.v1.XmlPullParser.START_TAG && parser.name == "item") {
                     var title = ""
                     var traffic = ""
-                    var depth = 1
-                    while (depth > 0) {
+                    while (true) {
                         event = parser.next()
+                        if (event == org.xmlpull.v1.XmlPullParser.END_TAG && parser.name == "item") break
                         if (event == org.xmlpull.v1.XmlPullParser.START_TAG) {
-                            depth++
                             when (parser.name.substringAfter(':')) {
                                 "title" -> if (title.isBlank()) title = parser.nextText().trim()
                                 "approx_traffic" -> traffic = parser.nextText().trim()
                             }
-                            if (event == org.xmlpull.v1.XmlPullParser.START_TAG && parser.name == "item") depth++
-                        } else if (event == org.xmlpull.v1.XmlPullParser.END_TAG) {
-                            if (parser.name == "item") depth--
-                            else if (depth > 0) depth--
                         }
                     }
                     if (title.isNotBlank()) results.add(title to traffic)
