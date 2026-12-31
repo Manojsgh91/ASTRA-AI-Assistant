@@ -1333,7 +1333,7 @@ fun AstraScreen(
                     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                         if (generatedLipSyncVideo.value != null && activeSpeaker.value == "NOVA") {
                             LipSyncVideoAvatar(path = generatedLipSyncVideo.value!!, onComplete = onLipSyncVideoComplete, modifier = Modifier.fillMaxSize())
-                        } else ManojAvatarPlaceholder(speaking = isSpeaking.value && activeSpeaker.value == "NOVA", modifier = Modifier.fillMaxSize())
+                        } else NovaPhotoAvatar(speaking = isSpeaking.value && activeSpeaker.value == "NOVA", modifier = Modifier.fillMaxSize())
                         Text("NOVA", modifier = Modifier.align(Alignment.TopCenter).padding(top = 42.dp).background(Color(0x9908101B), RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 6.dp), color = Color.White, style = MaterialTheme.typography.titleMedium)
                     }
                 }
