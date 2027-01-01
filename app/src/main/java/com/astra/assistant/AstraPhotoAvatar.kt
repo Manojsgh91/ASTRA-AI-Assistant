@@ -88,7 +88,7 @@ fun AstraPhotoAvatar(
             bitmap = bitmap.asImageBitmap(),
             contentDescription = "ASTRA original portrait",
             modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Fit
+            contentScale = ContentScale.Crop
         )
 
         AndroidView(
