@@ -116,6 +116,10 @@ class ReminderActivity : ComponentActivity() {
         )
         val alarm = getSystemService(ALARM_SERVICE) as AlarmManager
         alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, pending)
+        val store = getSharedPreferences(AstraReminderBootReceiver.PREFS, MODE_PRIVATE)
+        val reminders = org.json.JSONArray(store.getString(AstraReminderBootReceiver.KEY_ITEMS, "[]"))
+        reminders.put(org.json.JSONObject().put("id", id).put("message", message).put("time", time))
+        store.edit().putString(AstraReminderBootReceiver.KEY_ITEMS, reminders.toString()).apply()
         Toast.makeText(this, "Reminder saved on this phone.", Toast.LENGTH_LONG).show()
         finish()
     }
