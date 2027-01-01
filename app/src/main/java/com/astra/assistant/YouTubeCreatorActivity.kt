@@ -140,7 +140,19 @@ private fun YouTubeCreatorScreen(onBack: () -> Unit) {
             runCatching {
                 context.contentResolver.openOutputStream(uri)?.use { output -> source.inputStream().use { it.copyTo(output) } }
                     ?: throw IllegalStateException("Could not open the selected video location.")
-            }.onSuccess { status = "MP4 video saved to your selected location." }
+            }.onSuccess {
+                    status = "MP4 video saved. Opening your video player…"
+                    runCatching {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(uri, "video/mp4")
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                        )
+                    }.onFailure {
+                        status = "MP4 saved successfully. Open it from the folder you selected."
+                    }
+                }
                 .onFailure { status = "Video save failed: ${it.message}" }
         }
     }
