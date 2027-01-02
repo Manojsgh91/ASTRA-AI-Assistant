@@ -1,7 +1,6 @@
 package com.astra.assistant
 
 import android.graphics.BitmapFactory
-import android.net.Uri
 import android.widget.VideoView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
@@ -12,15 +11,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import java.io.File
 
 /**
- * Continuously displays ASTRA's uploaded video. The clip is muted so Android
- * TTS remains the only voice. The original portrait is a playback fallback.
+ * Shows one ASTRA portrait at a time. The still image is used only if the
+ * talking-video asset fails; it is never drawn underneath the video.
  */
 @Composable
 fun AstraPhotoAvatar(
@@ -46,14 +44,16 @@ fun AstraPhotoAvatar(
             ?: BitmapFactory.decodeResource(context.resources, R.drawable.astra_avatar)
     }
 
-    // This state is read by the media prepared callback, which may run after
-    // Compose has already changed the speaking state.
     val shouldPlay = remember { mutableStateOf(speaking) }
     val videoFailed = remember { mutableStateOf(false) }
     val videoFile = remember(context) {
         File(context.cacheDir, "astra_talking.mp4").also { file ->
             if (!file.exists() || file.length() == 0L) {
-                context.assets.open("astra_talking.mp4").use { input -> file.outputStream().use { input.copyTo(it) } }
+                runCatching {
+                    context.assets.open("astra_talking.mp4").use { input ->
+                        file.outputStream().use { input.copyTo(it) }
+                    }
+                }.onFailure { videoFailed.value = true }
             }
         }
     }
@@ -77,30 +77,24 @@ fun AstraPhotoAvatar(
     }
 
     DisposableEffect(videoView) {
-        onDispose {
-            videoView.stopPlayback()
-        }
+        onDispose { videoView.stopPlayback() }
     }
 
     Box(modifier = modifier.fillMaxSize()) {
         AgentStudioBackground(isAstra = true)
-        Image(
-            bitmap = bitmap.asImageBitmap(),
-            contentDescription = "ASTRA original portrait",
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop
-        )
-
-        AndroidView(
-            factory = { videoView },
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    alpha = if (!videoFailed.value) 1f else 0f
-                },
-            update = { view ->
-                shouldPlay.value = speaking
-                if (!videoFailed.value) {
+        if (videoFailed.value) {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = "ASTRA portrait",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+        } else {
+            AndroidView(
+                factory = { videoView },
+                modifier = Modifier.fillMaxSize(),
+                update = { view ->
+                    shouldPlay.value = speaking
                     if (speaking) {
                         if (!view.isPlaying) view.start()
                     } else if (view.isPlaying) {
@@ -108,7 +102,7 @@ fun AstraPhotoAvatar(
                         view.seekTo(0)
                     }
                 }
-            }
-        )
+            )
+        }
     }
 }
