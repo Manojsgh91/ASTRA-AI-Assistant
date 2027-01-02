@@ -2,10 +2,10 @@
 
 ## Run from Android
 1. In ASTRA Video Creator, generate and review the numbered storyboard.
-2. Tap **Save script to phone**.
-3. Generate the voice-over and save the WAV.
+2. Generate the voice-over.
+3. Tap **Save 3D production package (one ZIP)** and save the ZIP.
 4. Tap **Create animated 3D video (free Colab)**.
-5. In Colab, run the cells in order; upload the saved storyboard text and voice-over audio when prompted.
+5. In Colab, run the cells in order and upload that single ZIP when prompted.
 6. Preview the MP4 and download it.
 
 Notebook: [ASTRA 3D Story Video Renderer](https://colab.research.google.com/github/Manojsgh91/ASTRA-AI-Assistant/blob/main/production/ASTRA_3D_Story_Video_Renderer.ipynb)
