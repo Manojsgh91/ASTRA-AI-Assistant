@@ -212,6 +212,7 @@ def render_in_blender(story,audio,out,width,height,fps):
             bpy.ops.mesh.primitive_cube_add(size=.8,location=(1.2,0,.45)); prop=bpy.context.object; prop.data.materials.append(gold)
         else: prop=None
         if prop:
+            prop.hide_render=True; prop.keyframe_insert(data_path="hide_render",frame=1)
             prop.hide_render=False; prop.keyframe_insert(data_path="hide_render",frame=scene_start)
             prop.hide_render=True; prop.keyframe_insert(data_path="hide_render",frame=scene_end+1)
         # Camera shot changes and scene-specific title/action captions.
@@ -222,8 +223,8 @@ def render_in_blender(story,audio,out,width,height,fps):
         if "pan left" in camera_hint: cam.location.x -= 1.0
         elif "pan right" in camera_hint: cam.location.x += 1.0
         cam.keyframe_insert(data_path="location",frame=scene_end)
-        t=title_obj(s["title"],4.05,.38,gold); t.hide_render=False; t.keyframe_insert(data_path="hide_render",frame=scene_start); t.hide_render=True; t.keyframe_insert(data_path="hide_render",frame=scene_end+1)
-        cap=title_obj(s["action"],3.35,.17,white); cap.hide_render=False; cap.keyframe_insert(data_path="hide_render",frame=scene_start); cap.hide_render=True; cap.keyframe_insert(data_path="hide_render",frame=scene_end+1)
+        t=title_obj(s["title"],4.05,.38,gold); t.hide_render=True; t.keyframe_insert(data_path="hide_render",frame=1); t.hide_render=False; t.keyframe_insert(data_path="hide_render",frame=scene_start); t.hide_render=True; t.keyframe_insert(data_path="hide_render",frame=scene_end+1)
+        cap=title_obj(s["action"],3.35,.17,white); cap.hide_render=True; cap.keyframe_insert(data_path="hide_render",frame=1); cap.hide_render=False; cap.keyframe_insert(data_path="hide_render",frame=scene_start); cap.hide_render=True; cap.keyframe_insert(data_path="hide_render",frame=scene_end+1)
         sc.timeline_markers.new("Scene %02d %s"%(idx+1,s["title"][:32]),frame=scene_start)
     for ob in sc.objects:
         if ob.animation_data and ob.animation_data.action:
