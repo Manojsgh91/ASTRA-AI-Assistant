@@ -294,7 +294,7 @@ class MainActivity : ComponentActivity(),
     private fun speakNormally(text: String, speaker: String) {
         currentSpeechText = text
         activeSpeaker.value = speaker
-        val selectedVoice = if (speaker == "NOVA") novaMaleVoice ?: astraDefaultVoice else astraDefaultVoice
+        val selectedVoice = astraDefaultVoice
         if (selectedVoice != null) tts?.voice = selectedVoice
         isSpeaking.value = false; mouthOpen.value = 0f; mouthWidth.value = 1f
         val result = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "astra_reply_" + speaker) ?: TextToSpeech.ERROR
