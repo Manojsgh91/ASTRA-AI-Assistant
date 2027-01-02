@@ -42,6 +42,8 @@ import java.io.File
 import java.io.StringReader
 import java.util.Locale
 import java.util.UUID
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -135,6 +137,7 @@ private fun YouTubeCreatorScreen(onBack: () -> Unit) {
     var selectedPhotos by remember { mutableStateOf(draftPrefs.getStringSet("photo_uris", emptySet()).orEmpty().mapNotNull { value -> runCatching { Uri.parse(value) }.getOrNull() }) }
     var subtitleFile by remember { mutableStateOf<File?>(null) }
     var thumbnailFile by remember { mutableStateOf<File?>(null) }
+    var productionPackageFile by remember { mutableStateOf<File?>(null) }
 
     val saveVideo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { uri: Uri? ->
         val source = videoFile
@@ -210,6 +213,17 @@ private fun YouTubeCreatorScreen(onBack: () -> Unit) {
                     ?: throw IllegalStateException("Could not open the selected file.")
             }.onSuccess { status = "Script saved to your selected location." }
                 .onFailure { status = "Save failed: ${it.message}" }
+        }
+    }
+
+    val saveProductionPackage = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri: Uri? ->
+        val source = productionPackageFile
+        if (uri != null && source != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { output -> source.inputStream().use { it.copyTo(output) } }
+                    ?: throw IllegalStateException("Could not open the selected ZIP location.")
+            }.onSuccess { status = "3D production package saved. Upload this single ZIP in the Colab notebook." }
+                .onFailure { status = "Package save failed: ${it.message}" }
         }
     }
 
@@ -482,7 +496,7 @@ Before responding, verify that all six headings exist and the storyboard has the
                         Text("Create animated 3D video (free Colab)")
                     }
                     Text(
-                        "The 3D renderer is an early procedural animation stage. Save this storyboard and your generated voice-over, then upload both in Colab. Custom realistic character generation and automatic lip-sync are not included yet.",
+                        "The 3D renderer is an early procedural animation stage. Generate the voice-over, save the storyboard and narration together as one ZIP, then upload that ZIP in Colab. Realistic AI character modelling and phoneme-accurate lip-sync are not included yet.",
                         color = Color(0xFFFFD180), style = MaterialTheme.typography.bodySmall
                     )
                     Button(
@@ -510,6 +524,24 @@ Before responding, verify that all six headings exist and the storyboard has the
                         else Icon(Icons.Default.Movie, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text(if (voiceBusy) "Generating voice-over…" else "Generate voice-over audio")
+                    }
+                    if (voiceoverFile != null) {
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    productionPackageFile = createAstraProductionPackage(context, script, voiceoverFile!!)
+                                    saveProductionPackage.launch("ASTRA-3D-Production-Package.zip")
+                                }.onFailure {
+                                    error = true
+                                    status = "Could not package the storyboard and narration: ${it.message}"
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.Download, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Save 3D production package (one ZIP)")
+                        }
                     }
                     OutlinedButton(
                         onClick = {
@@ -589,6 +621,22 @@ Before responding, verify that all six headings exist and the storyboard has the
 }
 
  
+
+private fun createAstraProductionPackage(context: Context, script: String, audioFile: File): File {
+    require(script.isNotBlank()) { "Create a storyboard first." }
+    require(audioFile.exists() && audioFile.length() > 0L) { "Generate the narration audio first." }
+    val output = File(context.cacheDir, "astra-3d-production-${UUID.randomUUID()}.zip")
+    ZipOutputStream(output.outputStream().buffered()).use { zip ->
+        zip.putNextEntry(ZipEntry("storyboard.txt"))
+        zip.write(script.toByteArray(Charsets.UTF_8))
+        zip.closeEntry()
+        zip.putNextEntry(ZipEntry("narration.wav"))
+        audioFile.inputStream().use { it.copyTo(zip) }
+        zip.closeEntry()
+    }
+    return output
+}
+
 private fun extractAstraNarration(script: String): String {
     val blocks = Regex("\\[NARRATION\\](.*?)\\[/NARRATION\\]", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
         .findAll(script)
