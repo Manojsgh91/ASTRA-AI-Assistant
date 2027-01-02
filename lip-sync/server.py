@@ -1,7 +1,7 @@
 """Private ASTRA lip-sync adapter for the two approved character videos.
 
 The server never accepts a caller-supplied face video. The speaker value selects
-one fixed source clip from this repository, preventing ASTRA/MANOJ identity swaps.
+the single fixed ASTRA source clip from this repository.
 Run on a machine with MuseTalk 1.5, its model weights, CUDA and FFmpeg installed.
 """
 from __future__ import annotations
@@ -30,7 +30,6 @@ GPU_ID = os.getenv("ASTRA_LIPSYNC_GPU_ID", "0")
 
 CHARACTERS = {
     "ASTRA": ROOT / "app" / "src" / "main" / "assets" / "astra_talking.mp4",
-    "NOVA": ROOT / "app" / "src" / "main" / "assets" / "Manoj.mp4",
 }
 
 app = FastAPI(title="ASTRA Character Lip-Sync", version="1.0.0")
@@ -61,7 +60,7 @@ def health():
     return {
         "service": "ASTRA character lip-sync",
         "status": "ready" if TOKEN else "needs_configuration",
-        "characters": ["ASTRA", "NOVA"],
+        "characters": ["ASTRA"],
         "engine": "MuseTalk 1.5",
         "paid_api_required": False,
     }
@@ -76,7 +75,7 @@ def create_lipsync(
     _require_auth(authorization)
     character = speaker.strip().upper()
     if character not in CHARACTERS:
-        raise HTTPException(400, "X-ASTRA-Speaker must be ASTRA or NOVA.")
+        raise HTTPException(400, "X-ASTRA-Speaker must be ASTRA.")
 
     source_video = CHARACTERS[character]
     if not source_video.is_file():
