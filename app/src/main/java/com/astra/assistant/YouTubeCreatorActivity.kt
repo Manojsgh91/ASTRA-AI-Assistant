@@ -220,33 +220,58 @@ private fun YouTubeCreatorScreen(onBack: () -> Unit) {
         script = ""
         status = "ASTRA is preparing your video script…"
         val prompt = """
-Create a complete, original animated story and production-ready video script.
+You are generating a STORYBOARD PACKAGE that will be used by a video-production pipeline. A narration-only answer is INVALID.
 Language: $language
 Format: $format
 Target duration: $duration
-Story title or idea: ${topic.ifBlank { "Invent an original, engaging story suitable for this format and state its title first." }}
-Main character name: ${characterName.ifBlank { "You choose an appropriate original name for the main character." }}
-Character-name rule: If a name is supplied above, use that exact name consistently throughout the entire story, dialogue, narration and scene descriptions. Do not rename, shorten, translate or replace it. If the field is blank, invent a fitting name and keep it unchanged.
-Requirements:
-- Create a complete original story with a clear beginning, middle, climax and satisfying ending. Do not turn this into a generic YouTube explainer.
-- Start with the story title, genre, target audience and a compelling opening hook.
-- Include a character bible: each character's exact name, role, age range, face, hair, clothing, colours, body shape, voice style and personality. Keep every character visually and vocally consistent in every scene.
-- For the main character, repeat the same defining appearance and clothing details in every scene prompt. Never change identity, face, hairstyle, outfit or voice between scenes unless the plot explicitly shows a change.
-- Create a numbered, chronological scene list. For every scene provide duration, location/environment, time and lighting, characters present, exact actions and facial expressions, camera angle/movement, background details, visual effects, sound effects, music mood and transition.
-- Include dialogue and all spoken narration inside [NARRATION] and [/NARRATION] markers so the phone can generate a voice track. Identify the speaker in the spoken text where needed.
-- Keep visual directions and production notes outside narration markers. Include scene-specific captions only where useful.
-- Describe animation clearly: walking, running, gestures, expressions, object interaction and camera movement. Make the action physically coherent.
-- Finish with a natural ending, then list continuity checks for names, faces, clothes, voices and props.
+Story title or idea: ${topic.ifBlank { "Invent an original, engaging animated story and give it a title." }}
+Main character name: ${characterName.ifBlank { "Choose one original main-character name and keep it unchanged." }}
+NAME LOCK: If the user supplied a name, reproduce that exact spelling everywhere. Never rename, shorten, translate or replace it. If blank, choose one name and use it consistently.
+Write the complete answer using ALL of these headings, in this exact order:
+1. STORY TITLE AND HOOK
+2. CHARACTER BIBLE
+3. VISUAL STYLE GUIDE
+4. SCENE-BY-SCENE STORYBOARD
+5. FULL VOICEOVER AND DIALOGUE
+6. CONTINUITY CHECKLIST
+
+MANDATORY STORYBOARD RULES:
+- The storyboard is the most important section. Do not skip it, summarise it, or replace it with paragraphs of narration.
+- For a YouTube Short, create at least 5 numbered scenes. For a long video, create at least 10 numbered scenes and pace them to the requested duration.
+- Every scene MUST use this exact field layout:
+SCENE [number] — [short scene title]
+Duration:
+Location and environment:
+Time, weather and lighting:
+Characters visible:
+Character appearance (repeat exact face, hair, body, outfit and colours for each visible character):
+Visual action (specific physical actions, gestures and facial expressions):
+Background and props:
+Camera shot and movement:
+Animation instructions:
+Dialogue / narration: [NARRATION]Speaker: exact spoken words[/NARRATION]
+On-screen text:
+Sound effects:
+Background music:
+Transition to next scene:
+- Give concrete image/animation directions that a visual-generation system could render. State subject placement, environment, mood, colour palette and important objects. Avoid vague phrases such as "show the story".
+- Character bible must specify each character's name, role, age range, face, hair, body shape, clothes, colours, voice and personality. Lock these details across every scene unless the plot explicitly changes them.
+- Include a visual style guide covering animation style, aspect ratio, lighting, colour palette and consistency rules.
+- The full voiceover section must contain the spoken lines in scene order, but do not omit the scene-by-scene spoken lines.
+- Keep production directions outside [NARRATION] markers. Put only words to be spoken inside those markers.
+- Give each scene a clear beginning-to-end action, not just a static description. Keep physical movement coherent.
+- The story must have a beginning, middle, rising conflict, climax and satisfying ending.
 - For Telugu, write natural Telugu dialogue and narration, not transliterated English.
-- Avoid copyrighted characters, existing franchise settings and copied plots. Do not invent real-world facts or present fiction as fact.
-Return the actual story and detailed production plan, not advice about how to write one.
+- Do not use copyrighted characters, franchise settings or copied plots.
+- End with a checklist confirming names, faces, hairstyles, outfits, voices, props and scene order remain consistent.
+Before responding, verify that all six headings exist and the storyboard has the required number of fully detailed scenes. If not, complete the missing sections. Never return only a narrative script or a short summary.
 """.trimIndent()
 
         try {
             val answer = if (onlineEnabled && gatewayUrl.startsWith("https://") && appToken.isNotBlank()) {
                 withContext(Dispatchers.IO) {
                     val messages = JSONArray()
-                        .put(JSONObject().put("role", "system").put("content", "You are ASTRA's YouTube production studio. Create accurate, structured, original video scripts."))
+                        .put(JSONObject().put("role", "system").put("content", "You are ASTRA's film-storyboard director. Always return all six requested sections and every fully specified numbered scene. A narration-only answer is invalid."))
                         .put(JSONObject().put("role", "user").put("content", prompt))
                     val body = JSONObject().put("messages", messages).toString()
                         .toRequestBody("application/json".toMediaType())
@@ -264,7 +289,7 @@ Return the actual story and detailed production plan, not advice about how to wr
                 }
             } else {
                 withContext(Dispatchers.IO) {
-                    LocalGemmaEngine.generate(prompt, "You are ASTRA's YouTube production studio. Create accurate, structured, original video scripts.")
+                    LocalGemmaEngine.generate(prompt, "You are ASTRA's film-storyboard director. Always return all six requested sections and every fully specified numbered scene. A narration-only answer is invalid.")
                 }
             }
             script = answer
