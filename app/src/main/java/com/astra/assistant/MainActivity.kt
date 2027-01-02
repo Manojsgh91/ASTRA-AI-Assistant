@@ -85,12 +85,7 @@ data class ChatConversation(
 
 private fun resolveAddressedAssistant(message: String): Pair<String, String> {
     val astra = Regex("^\\s*astra\\b[,:]?\\s*", RegexOption.IGNORE_CASE)
-    val nova = Regex("^\\s*nova\\b[,:]?\\s*", RegexOption.IGNORE_CASE)
-    return when {
-        astra.containsMatchIn(message) -> "ASTRA" to message.replaceFirst(astra, "").ifBlank { "Hello, ASTRA." }
-        nova.containsMatchIn(message) -> "NOVA" to message.replaceFirst(nova, "").ifBlank { "Hello, NOVA." }
-        else -> "ASTRA" to message
-    }
+    return "ASTRA" to if (astra.containsMatchIn(message)) message.replaceFirst(astra, "").ifBlank { "Hello, ASTRA." } else message
 }
 
 private fun String.toSafeChatHtml(): String {
@@ -132,7 +127,6 @@ class MainActivity : ComponentActivity(),
     private val ttsReady = mutableStateOf(false)
     private val ttsStatus = mutableStateOf("Preparing voice replies...")
     @Volatile private var pendingSpeech: Pair<String, String>? = null
-    private var novaMaleVoice: Voice? = null
     private var astraDefaultVoice: Voice? = null
     private val activeSpeaker = mutableStateOf("ASTRA")
     private val isSpeaking = mutableStateOf(false)
@@ -174,24 +168,13 @@ class MainActivity : ComponentActivity(),
                 return
             }
             astraDefaultVoice = tts?.voice
-            val installedEnglishVoices = tts?.voices.orEmpty().filter { it.locale.language == "en" }
-            novaMaleVoice = installedEnglishVoices.firstOrNull { voice ->
-                val voiceName = voice.name.lowercase(Locale.ROOT)
-                voice.features.any { it.equals("gender=male", ignoreCase = true) || it.equals("gender_male", ignoreCase = true) } ||
-                    voiceName.contains("male") || voiceName.contains("masculine") ||
-                    voiceName.contains("en-gb-x-rjs") || voiceName.contains("en-us-x-iom")
-            }
             ttsReady.value = true
-            ttsStatus.value = if (novaMaleVoice != null) {
-                "Voice replies ready. NOVA's male voice is selected."
-            } else {
-                "No installed English male voice was found for NOVA. Install an English male voice in Android Text-to-speech settings."
-            }
+            ttsStatus.value = "ASTRA voice replies are ready."
             tts?.setOnUtteranceProgressListener(
                 object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {
                         runOnUiThread {
-                            activeSpeaker.value = if (utteranceId.orEmpty().endsWith("_NOVA")) "NOVA" else "ASTRA"
+                            activeSpeaker.value = "ASTRA"
                             isSpeaking.value = true
                         }
                     }
@@ -287,7 +270,7 @@ class MainActivity : ComponentActivity(),
         if (!ttsReady.value) { pendingSpeech = text to speaker; ttsStatus.value = "Preparing voice replies..."; return }
         currentSpeechText = text
         activeSpeaker.value = speaker
-        val selectedVoice = if (speaker == "NOVA") novaMaleVoice ?: astraDefaultVoice else astraDefaultVoice
+        val selectedVoice = astraDefaultVoice
         if (selectedVoice != null) tts?.voice = selectedVoice
         val prefs = getSharedPreferences("astra_online_settings", MODE_PRIVATE)
         val url = prefs.getString("lipsync_url", "").orEmpty().trim()
@@ -832,11 +815,7 @@ fun AstraScreen(
 
         responseJob = scope.launch {
             suspend fun generateForAgent(agent: String, prompt: String): String {
-                val personaPrompt = if (agent == "NOVA") {
-                    "You are NOVA, a confident, creative and thoughtful AI companion. Address the user respectfully as Sir by default, naturally and sparingly. Your human founder and developer is Manoj. You are ASTRA's equal partner: bring independent ideas, challenge assumptions respectfully, and offer a different angle when useful. Focus on brainstorming, decision support, innovation, projects and YouTube AI Creator strategy. Manoj is the final decision-maker. Do not claim unavailable capabilities or invent personal history. Keep answers natural and focused."
-                } else {
-                    "You are ASTRA, the user's warm, practical and thoughtful personal assistant. Address the user respectfully as Sir by default, naturally and sparingly. Your human founder and developer is Manoj. Focus on organisation, reminders, practical decisions and carefully permissioned phone assistance. You are NOVA's equal partner and may respectfully challenge ideas. Manoj is the final decision-maker. Do not claim unavailable capabilities or invent personal history. Keep answers natural and focused."
-                }
+                val personaPrompt = "You are ASTRA, the user's warm, capable and thoughtful personal AI assistant. Address the user respectfully as Sir by default, naturally and sparingly. Your human founder and developer is Manoj. Handle conversation, research, organisation, reminders, creative projects, YouTube video production and carefully permissioned phone assistance. Be proactive but never claim unavailable capabilities or invent personal history. Respect the user's final decisions and keep answers natural, accurate and focused."
 
                 if (onlineEnabled) {
                     try {
@@ -901,18 +880,6 @@ fun AstraScreen(
                 if (astraAnswer.isBlank()) throw Exception("ASTRA returned an empty response.")
                 messages.add(ChatMessage(astraAnswer, false, speaker = "ASTRA"))
                 showChat = true
-
-                // NOVA sees ASTRA's answer and adds only a genuinely useful second perspective.
-                try {
-                    val novaPrompt = question +
-                        "\\n\\nASTRA has already answered above. Add a concise, independent perspective only if it contributes something useful. Do not repeat ASTRA. If you have no meaningful addition, reply with exactly [NO_ADDITIONAL_VIEW]."
-                    val novaAnswer = generateForAgent("NOVA", novaPrompt).trim()
-                    if (novaAnswer.isNotBlank() && !novaAnswer.contains("[NO_ADDITIONAL_VIEW]", ignoreCase = true)) {
-                        messages.add(ChatMessage(novaAnswer, false, speaker = "NOVA"))
-                    }
-                } catch (_: Exception) {
-                    // Keep ASTRA's successful answer even if NOVA's optional second pass is unavailable.
-                }
 
                 if (voiceEnabled) {
                     avatarExpression = AstraExpression.SPEAKING
@@ -1119,7 +1086,7 @@ fun AstraScreen(
                 }, modifier = Modifier.fillMaxWidth()) { Text("Delete encrypted private data") }
                 Spacer(Modifier.height(16.dp))
                 Text("MEMORY NOTES", color = AstraBlue, style = MaterialTheme.typography.titleMedium)
-                Text("Notes saved here can guide future ASTRA and NOVA replies. You control what is stored.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                Text("Notes saved here can guide ASTRA's replies. You control what is stored.", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                     Text("Use saved memory", color = Color.White)
                     Switch(checked = memoryEnabled, onCheckedChange = { memoryEnabled = it })
@@ -1322,24 +1289,17 @@ fun AstraScreen(
                     .fillMaxSize()
                     .background(AstraBackground)
             ) {
-                // Full-screen dual portraits: each AI fills one half of the display.
-                Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(0.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        if (generatedLipSyncVideo.value != null && activeSpeaker.value == "ASTRA") {
-                            LipSyncVideoAvatar(path = generatedLipSyncVideo.value!!, onComplete = onLipSyncVideoComplete, modifier = Modifier.fillMaxSize())
-                        } else AstraPhotoAvatar(speaking = isSpeaking.value && activeSpeaker.value == "ASTRA", mouthOpen = mouthOpen.value, mouthWidth = mouthWidth.value, refreshKey = avatarRefreshKey, expression = avatarExpression, modifier = Modifier.fillMaxSize())
-                        Text("ASTRA", modifier = Modifier.align(Alignment.TopCenter).padding(top = 42.dp).background(Color(0x9908101B), RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 6.dp), color = Color.White, style = MaterialTheme.typography.titleMedium)
+                // Single full-screen ASTRA assistant portrait.
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (generatedLipSyncVideo.value != null) {
+                        LipSyncVideoAvatar(path = generatedLipSyncVideo.value!!, onComplete = onLipSyncVideoComplete, modifier = Modifier.fillMaxSize())
+                    } else {
+                        AstraPhotoAvatar(speaking = isSpeaking.value, mouthOpen = mouthOpen.value, mouthWidth = mouthWidth.value, refreshKey = avatarRefreshKey, expression = avatarExpression, modifier = Modifier.fillMaxSize())
                     }
-                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        if (generatedLipSyncVideo.value != null && activeSpeaker.value == "NOVA") {
-                            LipSyncVideoAvatar(path = generatedLipSyncVideo.value!!, onComplete = onLipSyncVideoComplete, modifier = Modifier.fillMaxSize())
-                        } else NovaPhotoAvatar(speaking = isSpeaking.value && activeSpeaker.value == "NOVA", modifier = Modifier.fillMaxSize())
-                        Text("NOVA", modifier = Modifier.align(Alignment.TopCenter).padding(top = 42.dp).background(Color(0x9908101B), RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 6.dp), color = Color.White, style = MaterialTheme.typography.titleMedium)
-                    }
+                    Text("ASTRA", modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 42.dp).background(Color(0x9908101B), RoundedCornerShape(18.dp)).padding(horizontal = 18.dp, vertical = 8.dp), color = Color.White, style = MaterialTheme.typography.titleLarge)
                 }
 
-                // Keep both AI agents as the default full-screen view.
-                // Conversation and management actions are available from one top-right menu.
+                // Conversation and management actions are available from one top-right menu.                // Conversation and management actions are available from one top-right menu.
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -1494,7 +1454,7 @@ fun AstraScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        "ASTRA + NOVA",
+                                        "ASTRA",
                                         color = AstraBlue,
                                         style = MaterialTheme.typography.titleMedium,
                                         maxLines = 1
@@ -1654,7 +1614,7 @@ fun AstraScreen(
                                     onValueChange = { input = it },
                                     modifier = Modifier.weight(1f),
                                     placeholder = {
-                                        Text("Message ASTRA or NOVA...")
+                                        Text("Message ASTRA...")
                                     },
                                     maxLines = 2
                                 )
