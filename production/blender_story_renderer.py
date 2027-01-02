@@ -1,149 +1,224 @@
 #!/usr/bin/env python3
-"""ASTRA's free procedural 3D storyboard renderer.
-Run with Blender's bundled Python: blender -b --python blender_story_renderer.py -- --story story.txt --audio narration.wav --out ASTRA-3D-Story.mp4
-Creates a stylised, animated 3D short from ASTRA's numbered storyboard. This is a starter renderer, not a text-to-mesh or photorealistic character model.
+"""ASTRA free procedural 3D storyboard renderer. Requires Blender 3.6+ and FFmpeg.
+This creates stylised procedural characters/scenes; it is not a text-to-3D neural model.
 """
-import argparse, math, os, re, subprocess, sys, tempfile
+import argparse, hashlib, math, os, random, re, subprocess, sys, wave, struct
 from pathlib import Path
 
-def args_after_double_dash():
-    argv = sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else []
+def get_args():
+    av=sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else sys.argv[1:]
     p=argparse.ArgumentParser()
-    p.add_argument("--story",required=True); p.add_argument("--audio",required=True); p.add_argument("--out",required=True)
-    return p.parse_args(argv)
+    p.add_argument("--story",required=True); p.add_argument("--audio",default="")
+    p.add_argument("--out",required=True); p.add_argument("--width",type=int,default=1280)
+    p.add_argument("--height",type=int,default=720); p.add_argument("--fps",type=int,default=24)
+    return p.parse_args(av)
+
+def norm(s): return re.sub(r"\s+"," ",s or "").strip()
 
 def parse_scenes(text):
-    chunks=re.split(r"(?im)(?=^SCENE\s+\d+)", text)
-    scenes=[]
-    for chunk in chunks:
-        m=re.search(r"(?im)^SCENE\s+(\d+)\s*[—:-]?\s*(.*)$",chunk)
+    parts=re.split(r"(?im)(?=^SCENE\s+\d+\b)",text); scenes=[]
+    for part in parts:
+        m=re.search(r"(?im)^SCENE\s+(\d+)\s*[—:-]?\s*(.*)$",part)
         if not m: continue
-        def field(label, default=""):
-            x=re.search(r"(?im)^"+re.escape(label)+r"\s*:\s*(.*(?:\n(?![A-Z][A-Za-z /()_-]{2,}:).*)*)",chunk)
-            return re.sub(r"\s+"," ",x.group(1)).strip() if x else default
-        dm=re.search(r"(?im)^Duration\s*:\s*(\d+(?:\.\d+)?)\s*(seconds?|secs?|s|minutes?|mins?|m)?",chunk)
-        dur=float(dm.group(1)) if dm else 6.0
-        if dm and (dm.group(2) or "").lower().startswith(("m","min")): dur*=60
-        scenes.append({"title":m.group(2).strip() or "Scene "+m.group(1),"duration":max(2,min(dur,60)),
-          "location":field("Location and environment","A cinematic fantasy landscape"),
-          "action":field("Visual action","The hero looks around, then takes a confident step forward."),
-          "characters":field("Characters visible","Main character"),
-          "appearance":field("Character appearance","Consistent stylised hero, detailed costume and expressive face"),
-          "camera":field("Camera shot and movement","Slow cinematic camera push-in"),
-          "sound":field("Sound effects","")})
-    if not scenes: scenes=[{"title":"The Beginning","duration":8,"location":"A beautiful fantasy valley","action":text[:500],"characters":"Main character","appearance":"Stylised story hero","camera":"Slow push-in","sound":""}]
+        def f(label,default=""):
+            q=re.search(r"(?ims)^\s*"+re.escape(label)+r"\s*:\s*(.*?)(?=^\s*[A-Z][A-Za-z /()_-]{2,}\s*:|\Z)",part)
+            return norm(q.group(1)) if q else default
+        d=re.search(r"(?im)^Duration\s*:\s*(\d+(?:\.\d+)?)\s*(seconds?|secs?|s|minutes?|mins?|m)?",part)
+        sec=float(d.group(1)) if d else 6
+        if d and (d.group(2) or "").lower().startswith("m"): sec*=60
+        scenes.append(dict(title=norm(m.group(2)) or "Scene",duration=max(2,min(sec,90)),
+          location=f("Location and environment","Fantasy landscape"),lighting=f("Time, weather and lighting","Cinematic golden-hour light"),
+          characters=f("Characters visible","ASTRA Hero"),action=f("Visual action","The hero walks forward and looks around"),
+          props=f("Background and props",""),camera=f("Camera shot and movement","Slow cinematic push-in"),
+          animation=f("Animation instructions","Walk cycle with expressive arm gestures"),
+          sfx=f("Sound effects",""),music=f("Background music","Adventure ambience")))
+    if not scenes:
+        scenes=[dict(title="The Beginning",duration=8,location="Fantasy valley",lighting="Dawn",characters="ASTRA Hero",action=text[:350],props="",camera="Slow push-in",animation="Walk forward",sfx="",music="Ambient")]
     return scenes[:30]
 
-def run_blender(story, audio, out):
+def character_names(text,scenes):
+    sec=re.search(r"(?is)CHARACTER BIBLE(.*?)(?:VISUAL STYLE GUIDE|SCENE-BY-SCENE STORYBOARD)",text)
+    block=sec.group(1) if sec else ""
+    found=[]
+    for pat in (r"(?im)^\s*(?:[-*•]\s*)?(?:Name|Character)\s*[:—-]\s*([^\n,;]+)",
+                r"(?im)^\s*[-*•]\s*([A-Z][A-Z0-9 _'-]{2,28})\s*[—:]"):
+        for m in re.finditer(pat,block):
+            n=norm(m.group(1)).strip(" -*")
+            if n and n.lower() not in [x.lower() for x in found]: found.append(n)
+    if not found:
+        for s in scenes:
+            for n in re.split(r",| and |&",s["characters"]):
+                n=norm(n)
+                if n and len(n)<36 and n.lower() not in ("hero","main character","protagonist") and n.lower() not in [x.lower() for x in found]: found.append(n)
+    return found[:6] or ["ASTRA Hero"]
+
+def color_for(name):
+    h=int(hashlib.md5(name.encode()).hexdigest()[:6],16)
+    return (.12+((h>>16)&255)/420,.12+((h>>8)&255)/420,.18+(h&255)/420)
+
+def write_sound_bed(scenes,duration,path):
+    rate=22050; count=max(1,int(duration*rate)); rng=random.Random(77)
+    samples=[0.0]*count
+    chord=(110.0,164.81,220.0)
+    for i in range(count):
+        t=i/rate
+        samples[i]=sum(math.sin(2*math.pi*f*t+.15*math.sin(t*.3)) for f in chord)/3*.035
+    span=duration/max(1,len(scenes))
+    for ix,s in enumerate(scenes):
+        cue=(s["sfx"]+" "+s["action"]).lower()
+        start=int((ix*span+.2)*rate); length=min(int(.42*rate),count-start)
+        if length<=0: continue
+        impact=any(k in cue for k in ("impact","crash","fight","explosion"," удар"))
+        watery=any(k in cue for k in ("water","rain","ocean","river"))
+        windy=any(k in cue for k in ("wind","storm","whoosh","flight"))
+        if impact or watery or windy:
+            for j in range(length):
+                env=(1-j/length)**2
+                noise=(rng.random()*2-1) if watery or windy else math.sin(2*math.pi*(70+ix*11)*j/rate)
+                samples[start+j]+=noise*env*(.13 if impact else .055)
+    with wave.open(path,"wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate)
+        w.writeframes(b"".join(struct.pack("<h",int(max(-1,min(1,x))*32767)) for x in samples))
+
+def render_in_blender(story,audio,out,width,height,fps):
     import bpy
     from mathutils import Vector
-    scenes=parse_scenes(story)
-    # Start clean.
-    bpy.ops.object.select_all(action='SELECT'); bpy.ops.object.delete(use_global=False)
-    for datablocks in (bpy.data.meshes,bpy.data.curves,bpy.data.cameras,bpy.data.lights,bpy.data.materials):
-        pass
+    scenes=parse_scenes(story); names=character_names(story,scenes)
+    bpy.ops.object.select_all(action="SELECT"); bpy.ops.object.delete(use_global=False)
     sc=bpy.context.scene
-    sc.render.engine='BLENDER_EEVEE_NEXT' if 'BLENDER_EEVEE_NEXT' in bpy.types.RenderSettings.bl_rna.properties['engine'].enum_items.keys() else 'BLENDER_EEVEE'
-    sc.render.resolution_x=1280; sc.render.resolution_y=720; sc.render.resolution_percentage=100
-    sc.render.fps=24; sc.render.image_settings.file_format='FFMPEG'; sc.render.ffmpeg.format='MPEG4'; sc.render.ffmpeg.codec='H264'; sc.render.ffmpeg.constant_rate_factor='MEDIUM'
-    sc.world.color=(0.025,0.035,0.07)
-    def mat(name,color,metal=0):
-        m=bpy.data.materials.new(name); m.diffuse_color=(*color,1); m.metallic=metal; m.roughness=.42; return m
-    skin=mat('Warm skin',(0.72,.43,.28)); cloth=mat('Hero costume',(0.04,.22,.48),.25); gold=mat('Gold details',(.95,.58,.08),.65); dark=mat('Dark details',(.025,.035,.055)); ground=mat('Ground',(.045,.09,.12)); white=mat('Eye white',(.95,.95,.9))
-    def uv(name,loc,scale,material):
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=24,ring_count=16,location=loc); o=bpy.context.object; o.name=name; o.scale=scale; o.data.materials.append(material); bpy.ops.object.shade_smooth(); return o
-    def cyl(name,a,b,r,material):
-        mid=(Vector(a)+Vector(b))/2; vec=Vector(b)-Vector(a)
-        bpy.ops.mesh.primitive_cylinder_add(vertices=16,radius=r,depth=vec.length,location=mid); o=bpy.context.object; o.name=name; o.data.materials.append(material); o.rotation_mode='QUATERNION'; o.rotation_quaternion=vec.to_track_quat('Z','Y'); return o
-    # Hero: deliberately simple stylised 3D body with a stable appearance.
-    root=bpy.data.objects.new('HERO_ROOT',None); sc.collection.objects.link(root)
-    body=uv('Hero torso',(0,0,1.35),(.48,.3,.68),cloth)
-    head=uv('Hero head',(0,0,2.25),(.38,.34,.43),skin)
-    hair=uv('Hero hair',(0,.015,2.52),(.39,.35,.23),dark)
-    eye1=uv('Left eye',(-.14,-.315,2.31),(.055,.035,.07),white); eye2=uv('Right eye',(.14,-.315,2.31),(.055,.035,.07),white)
-    pupil1=uv('Left pupil',(-.14,-.348,2.31),(.023,.014,.035),dark); pupil2=uv('Right pupil',(.14,-.348,2.31),(.023,.014,.035),dark)
-    belt=cyl('Hero belt',(-.35,0,.95),(.35,0,.95),.055,gold)
-    limbs=[]
-    for side in (-1,1):
-        limbs.append(cyl('Arm', (side*.38,0,1.72),(side*.72,0,1.1),.12,skin))
-        limbs.append(cyl('Leg',(side*.2,0,.82),(side*.24,0,.12),.15,cloth))
-        uv('Boot',(side*.24,-.08,.1),(.2,.32,.12),dark)
-    hero=[body,head,hair,eye1,eye2,pupil1,pupil2,belt]+limbs
-    for ob in hero:
-        ob.parent=root
-    bpy.ops.mesh.primitive_plane_add(size=200, location=(0,0,-.04)); floor=bpy.context.object; floor.name='Environment floor'; floor.data.materials.append(ground)
-    # distant stylised mountains/buildings as low-poly silhouettes
-    for i in range(9):
-        x=(i-4)*2.8
-        bpy.ops.mesh.primitive_cone_add(vertices=5,radius1=1.8,radius2=.0,depth=3+((i*7)%4),location=(x,5,1.2))
-        o=bpy.context.object; o.name='Distant scenery'; o.data.materials.append(mat('Scenery '+str(i),(.035+.01*(i%3),.09+.015*(i%4),.16+.02*(i%2))))
-    # Camera and cinematic lighting
-    bpy.ops.object.camera_add(location=(4,-9,4.0)); cam=bpy.context.object; sc.camera=cam
-    cam.rotation_euler=(Vector((0,0,1.35))-cam.location).to_track_quat('-Z','Y').to_euler(); cam.data.lens=48
-    bpy.ops.object.light_add(type='AREA', location=(0,-4,7)); key=bpy.context.object; key.data.energy=1500; key.data.shape='DISK'; key.data.size=6
-    bpy.ops.object.light_add(type='AREA', location=(-4,2,4)); fill=bpy.context.object; fill.data.energy=900; fill.data.color=(.28,.55,1); fill.data.size=5
-    # 3D text labels for scene title; visible as in-world cinematic title.
-    def text_obj(body,loc,size,material):
-        cu=bpy.data.curves.new('Scene title','FONT'); cu.body=body[:75]; cu.size=size; cu.extrude=.002
-        ob=bpy.data.objects.new('Scene title',cu); sc.collection.objects.link(ob); ob.location=loc; ob.rotation_euler=(math.radians(90),0,0); cu.materials.append(material); return ob
-    # Scene timings are fitted to narration length when supplied.
-    total_frames=max(24,int(sum(s['duration'] for s in scenes)*24))
+    engines=bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items.keys()
+    sc.render.engine="BLENDER_EEVEE_NEXT" if "BLENDER_EEVEE_NEXT" in engines else "BLENDER_EEVEE"
+    sc.render.resolution_x=width; sc.render.resolution_y=height; sc.render.resolution_percentage=100
+    sc.render.fps=fps; sc.render.image_settings.file_format="FFMPEG"; sc.render.ffmpeg.format="MPEG4"; sc.render.ffmpeg.codec="H264"; sc.render.ffmpeg.constant_rate_factor="MEDIUM"
+    sc.world.color=(.025,.035,.07)
+    def mat(n,c,metal=0):
+        m=bpy.data.materials.new(n); m.diffuse_color=(*c,1); m.metallic=metal; m.roughness=.4; return m
+    skin=mat("Warm skin",(.72,.43,.28)); dark=mat("Hair and details",(.025,.03,.05)); white=mat("Eye white",(.95,.95,.9)); gold=mat("Gold",(.9,.56,.1),.55)
+    def sphere(n,loc,scale,ma):
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=20,ring_count=12,location=loc); o=bpy.context.object; o.name=n; o.scale=scale; o.data.materials.append(ma); bpy.ops.object.shade_smooth(); return o
+    def rod(n,a,b,r,ma):
+        mid=(Vector(a)+Vector(b))/2; v=Vector(b)-Vector(a)
+        bpy.ops.mesh.primitive_cylinder_add(vertices=14,radius=r,depth=v.length,location=mid); o=bpy.context.object; o.name=n; o.data.materials.append(ma); o.rotation_mode="QUATERNION"; o.rotation_quaternion=v.to_track_quat("Z","Y"); return o
+    def make_character(name,x):
+        root=bpy.data.objects.new("CHAR_"+name,None); sc.collection.objects.link(root); root.location.x=x
+        costume=mat("Costume "+name,color_for(name),.12)
+        torso=sphere(name+" torso",(x,0,1.35),(.43,.28,.62),costume)
+        head=sphere(name+" head",(x,0,2.18),(.34,.31,.4),skin)
+        hair=sphere(name+" hair",(x,.02,2.43),(.35,.32,.2),dark)
+        eyeL=sphere(name+" eye L",(x-.12,-.285,2.22),(.045,.025,.055),white)
+        eyeR=sphere(name+" eye R",(x+.12,-.285,2.22),(.045,.025,.055),white)
+        pupilL=sphere(name+" pupil L",(x-.12,-.308,2.22),(.018,.012,.027),dark)
+        pupilR=sphere(name+" pupil R",(x+.12,-.308,2.22),(.018,.012,.027),dark)
+        # Distinct costume accent and articulated arm/leg segments.
+        belt=rod(name+" belt",(x-.32,0,.94),(x+.32,0,.94),.045,gold)
+        parts=[torso,head,hair,eyeL,eyeR,pupilL,pupilR,belt]
+        pivots=[]
+        for side in (-1,1):
+            shoulder=bpy.data.objects.new(name+" arm pivot",None); sc.collection.objects.link(shoulder); shoulder.location=(x+side*.37,0,1.72)
+            arm=rod(name+" upper arm",(0,0,0),(side*.31,0,-.48),.105,skin); arm.parent=shoulder; arm.location=(side*.155,0,-.24); pivots.append(shoulder); parts.append(arm)
+            hip=bpy.data.objects.new(name+" leg pivot",None); sc.collection.objects.link(hip); hip.location=(x+side*.18,0,.82)
+            leg=rod(name+" leg",(0,0,0),(0,0,-.68),.13,costume); leg.parent=hip; leg.location=(0,0,-.34); pivots.append(hip); parts.append(leg)
+            boot=sphere(name+" boot",(x+side*.18,-.05,.08),(.17,.27,.1),dark); parts.append(boot)
+        for ob in parts:
+            if ob.parent is None: ob.parent=root
+        return root,pivots
+    # Ground, distant scenery, camera and key/fill lighting.
+    ground=mat("Environment ground",(.045,.085,.12))
+    bpy.ops.mesh.primitive_plane_add(size=180,location=(0,0,-.06)); bpy.context.object.data.materials.append(ground)
+    bpy.ops.object.camera_add(location=(0,-10,3.6)); cam=bpy.context.object; sc.camera=cam; cam.data.lens=48
+    cam.rotation_euler=(Vector((0,0,1.3))-cam.location).to_track_quat("-Z","Y").to_euler()
+    bpy.ops.object.light_add(type="AREA",location=(-3,-4,7)); key=bpy.context.object; key.data.energy=1350; key.data.shape="DISK"; key.data.size=6
+    bpy.ops.object.light_add(type="AREA",location=(4,2,4)); fill=bpy.context.object; fill.data.energy=850; fill.data.color=(.3,.55,1); fill.data.size=5
+    chars={n:make_character(n,(i-(min(len(names),4)-1)/2)*1.25) for i,n in enumerate(names[:4])}
+    def title_obj(body,z,size,ma):
+        cu=bpy.data.curves.new("Caption","FONT"); cu.body=body[:110]; cu.size=size; cu.extrude=.001
+        ob=bpy.data.objects.new("Caption",cu); sc.collection.objects.link(ob); ob.location=(-4.4,-.15,z); ob.rotation_euler=(math.radians(90),0,0); cu.materials.append(ma); return ob
+    def env_for(s,idx):
+        loc=s["location"].lower()
+        palette=(.06,.12,.18)
+        if any(k in loc for k in ("forest","jungle","wood")): palette=(.025,.12,.055)
+        elif any(k in loc for k in ("desert","sand")): palette=(.24,.13,.045)
+        elif any(k in loc for k in ("ocean","sea","beach","river")): palette=(.025,.12,.22)
+        elif any(k in loc for k in ("castle","kingdom","palace","city")): palette=(.13,.09,.18)
+        sc.world.color=palette
+        # Scene-specific landmark silhouettes: trees, towers, dunes or rock spires.
+        for j in range(7):
+            xx=(j-3)*2.5
+            if any(k in loc for k in ("forest","jungle","wood")):
+                bpy.ops.mesh.primitive_cone_add(vertices=7,radius1=.8,radius2=.05,depth=3,location=(xx,4,1.45))
+                ob=bpy.context.object; ob.data.materials.append(mat("Tree green "+str(idx)+str(j),(.035,.18+.015*j,.07)))
+            elif any(k in loc for k in ("castle","kingdom","palace","city")):
+                bpy.ops.mesh.primitive_cube_add(size=1,location=(xx,4,1.0)); ob=bpy.context.object; ob.scale=(.7,.65,1.8+(j%3)*.5); ob.data.materials.append(mat("Stone "+str(idx)+str(j),(.22,.2,.24)))
+            else:
+                bpy.ops.mesh.primitive_cone_add(vertices=6,radius1=1.4,radius2=.0,depth=2.5+(j%3),location=(xx,4,1.1))
+                ob=bpy.context.object; ob.data.materials.append(mat("Landmark "+str(idx)+str(j),(.1,.13,.19)))
+            ob.name="Scene "+str(idx+1)+" scenery"
+            ob.hide_render=True; ob.keyframe_insert(data_path="hide_render",frame=1)
+            ob.hide_render=False; ob.keyframe_insert(data_path="hide_render",frame=scene_start)
+            ob.hide_render=True; ob.keyframe_insert(data_path="hide_render",frame=scene_end+1)
+    total_duration=sum(s["duration"] for s in scenes)
     if audio and os.path.isfile(audio):
         try:
-            probe=subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','default=nw=1:nk=1',audio],text=True).strip()
-            audio_seconds=float(probe); total_frames=max(48,int(audio_seconds*24))
+            sec=float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","default=nw=1:nk=1",audio],text=True).strip())
+            total_duration=max(2,sec)
         except Exception: pass
-    weights=[s['duration'] for s in scenes]; weight_sum=sum(weights)
-    cursor=1
+    total_frames=max(fps*2,int(total_duration*fps)); weights=[s["duration"] for s in scenes]; wsum=sum(weights); cursor=1
     for idx,s in enumerate(scenes):
-        start=cursor; end=total_frames if idx==len(scenes)-1 else cursor+max(24,int(total_frames*weights[idx]/weight_sum))-1
-        cursor=end+1
-        # Location and action drive on-screen text and a subtle movement variation.
-        title=text_obj(s['title'],(-3.8,0,4.0),.42,gold)
-        title.hide_render=True; title.keyframe_insert(data_path='hide_render',frame=max(1,start-1))
-        title.hide_render=False; title.keyframe_insert(data_path='hide_render',frame=start)
-        title.keyframe_insert(data_path='location',frame=start); title.location.z=4.2; title.keyframe_insert(data_path='location',frame=min(end,start+18))
-        title.hide_render=True; title.keyframe_insert(data_path='hide_render',frame=min(total_frames,end+1))
-        # Alternate walking/turning/raising arms to create visible continuous motion.
-        root.location=(0,0,0); root.keyframe_insert(data_path='location',frame=start)
-        root.location=(.45 if idx%2==0 else -.35,0,0); root.keyframe_insert(data_path='location',frame=end)
-        root.rotation_euler.z=0; root.keyframe_insert(data_path='rotation_euler',frame=start)
-        root.rotation_euler.z=.16 if idx%2==0 else -.16; root.keyframe_insert(data_path='rotation_euler',frame=end)
-        # Camera changes gently between shots.
-        cam.location=(4+idx%3,-9,4.0+.25*(idx%2)); cam.keyframe_insert(data_path='location',frame=start)
-        cam.location=(3.6+idx%3,-8.3,3.8+.25*(idx%2)); cam.keyframe_insert(data_path='location',frame=end)
-        # Add an action caption so the visual storyboard is represented.
-        caption=text_obj((s['action'] or s['location'])[:115],(-3.8,0,3.35),.19,white)
-        caption.hide_render=True; caption.keyframe_insert(data_path='hide_render',frame=max(1,start-1))
-        caption.hide_render=False; caption.keyframe_insert(data_path='hide_render',frame=start)
-        caption.keyframe_insert(data_path='location',frame=start)
-        caption.keyframe_insert(data_path='location',frame=end)
-        caption.hide_render=True; caption.keyframe_insert(data_path='hide_render',frame=min(total_frames,end+1))
-        # Mark scene boundaries with metadata for later editing.
-        sc.timeline_markers.new('Scene %02d: %s'%(idx+1,s['title'][:40]),frame=start)
+        scene_start=cursor
+        scene_end=total_frames if idx==len(scenes)-1 else min(total_frames,scene_start+max(1,int(total_frames*weights[idx]/wsum))-1)
+        cursor=scene_end+1
+        # Hide non-participating named characters during this scene.
+        active=[n for n in chars if n.lower() in s["characters"].lower()] or list(chars)[:1]
+        for n,(root,pivots) in chars.items():
+            visible=n in active
+            for ob in [root]+[x for x in root.children_recursive]:
+                ob.hide_render=not visible; ob.keyframe_insert(data_path="hide_render",frame=scene_start)
+            root.location.z=0; root.keyframe_insert(data_path="location",frame=scene_start)
+            root.location.x += .25 if idx%2==0 else -.25; root.keyframe_insert(data_path="location",frame=scene_end)
+            for pidx,pivot in enumerate(pivots):
+                pivot.rotation_euler.y=0; pivot.keyframe_insert(data_path="rotation_euler",frame=scene_start)
+                pivot.rotation_euler.y=(.5 if pidx%2==0 else -.5); pivot.keyframe_insert(data_path="rotation_euler",frame=(scene_start+scene_end)//2)
+                pivot.rotation_euler.y=0; pivot.keyframe_insert(data_path="rotation_euler",frame=scene_end)
+        env_for(s,idx)
+        # Simple visible props based on scene text.
+        cue=(s["props"]+" "+s["action"]+" "+s["location"]).lower()
+        if any(k in cue for k in ("sword","weapon","staff")):
+            prop=rod("Story prop",(1.1,0,1.0),(1.25,0,2.1),.055,gold)
+        elif any(k in cue for k in ("treasure","chest","box")):
+            bpy.ops.mesh.primitive_cube_add(size=.8,location=(1.2,0,.45)); prop=bpy.context.object; prop.data.materials.append(gold)
+        else: prop=None
+        if prop:
+            prop.hide_render=False; prop.keyframe_insert(data_path="hide_render",frame=scene_start)
+            prop.hide_render=True; prop.keyframe_insert(data_path="hide_render",frame=scene_end+1)
+        # Camera shot changes and scene-specific title/action captions.
+        cam.location=(.5+idx%3,-10,3.6+.35*(idx%2)); cam.keyframe_insert(data_path="location",frame=scene_start)
+        cam.location=(-.4+idx%3,-9.1,3.35+.35*(idx%2)); cam.keyframe_insert(data_path="location",frame=scene_end)
+        t=title_obj(s["title"],4.05,.38,gold); t.hide_render=False; t.keyframe_insert(data_path="hide_render",frame=scene_start); t.hide_render=True; t.keyframe_insert(data_path="hide_render",frame=scene_end+1)
+        cap=title_obj(s["action"],3.35,.17,white); cap.hide_render=False; cap.keyframe_insert(data_path="hide_render",frame=scene_start); cap.hide_render=True; cap.keyframe_insert(data_path="hide_render",frame=scene_end+1)
+        sc.timeline_markers.new("Scene %02d %s"%(idx+1,s["title"][:32]),frame=scene_start)
     for ob in sc.objects:
         if ob.animation_data and ob.animation_data.action:
             for fc in ob.animation_data.action.fcurves:
-                for kp in fc.keyframe_points: kp.interpolation='BEZIER'
+                for kp in fc.keyframe_points: kp.interpolation="BEZIER"
     sc.frame_start=1; sc.frame_end=total_frames; sc.render.filepath=out
-    sc.view_settings.view_transform='Standard'
+    sc.view_settings.view_transform="Standard"
     bpy.ops.render.render(animation=True)
-    return total_frames
 
 def main():
-    a=args_after_double_dash()
-    story=Path(a.story).read_text(encoding='utf-8')
-    Path(a.out).parent.mkdir(parents=True,exist_ok=True)
-    # Blender execution uses this same file; distinguish outer Python from Blender.
-    if os.environ.get('ASTRA_INSIDE_BLENDER')=='1':
-        run_blender(story,a.audio,a.out); return
-    blender=os.environ.get('BLENDER_BIN','blender')
-    env=os.environ.copy(); env['ASTRA_INSIDE_BLENDER']='1'
-    cmd=[blender,'-b','--python',os.path.abspath(__file__),'--','--story',os.path.abspath(a.story),'--audio',os.path.abspath(a.audio),'--out',os.path.abspath(a.out)]
-    subprocess.run(cmd,check=True,env=env)
+    a=get_args(); story=Path(a.story).read_text(encoding="utf-8"); Path(a.out).parent.mkdir(parents=True,exist_ok=True)
+    if os.environ.get("ASTRA_IN_BLENDER")=="1":
+        render_in_blender(story,a.audio,a.out,a.width,a.height,a.fps); return
+    duration=sum(s["duration"] for s in parse_scenes(story))
     if a.audio and os.path.isfile(a.audio):
-        mux=a.out+'.mux.mp4'
-        subprocess.run(['ffmpeg','-y','-i',a.out,'-i',a.audio,'-map','0:v:0','-map','1:a:0','-c:v','copy','-c:a','aac','-b:a','192k','-shortest',mux],check=True)
-        os.replace(mux,a.out)
-    print('ASTRA 3D video ready:',a.out)
-if __name__=='__main__': main()
+        try: duration=max(2,float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","default=nw=1:nk=1",a.audio],text=True).strip()))
+        except Exception: pass
+    bed=str(Path(a.out).with_suffix(".ambience.wav")); write_sound_bed(parse_scenes(story),duration,bed)
+    env=os.environ.copy(); env["ASTRA_IN_BLENDER"]="1"
+    cmd=[os.environ.get("BLENDER_BIN","blender"),"-b","--python",os.path.abspath(__file__),"--","--story",os.path.abspath(a.story),"--audio",a.audio,"--out",os.path.abspath(a.out),"--width",str(a.width),"--height",str(a.height),"--fps",str(a.fps)]
+    subprocess.run(cmd,check=True,env=env)
+    mux=a.out+".mux.mp4"
+    inputs=["-i",a.out,"-i",a.audio if a.audio and os.path.isfile(a.audio) else bed]
+    subprocess.run(["ffmpeg","-y",*inputs,"-filter_complex","[1:a]volume=1.0[narr];[2:a]volume=0.25[bed];[narr][bed]amix=inputs=2:duration=first:dropout_transition=2[a]" if len(inputs)>2 else "[1:a]volume=0.35[a]","-map","0:v:0","-map","[a]","-c:v","copy","-c:a","aac","-b:a","160k","-shortest",mux],check=True)
+    os.replace(mux,a.out); os.remove(bed)
+    print("ASTRA animated 3D preview created:",a.out)
+if __name__=="__main__": main()
