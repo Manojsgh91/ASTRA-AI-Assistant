@@ -107,6 +107,7 @@ private fun YouTubeCreatorScreen(onBack: () -> Unit) {
     val client = remember { OkHttpClient.Builder().callTimeout(180, TimeUnit.SECONDS).build() }
 
     var topic by remember { mutableStateOf(draftPrefs.getString("topic", "").orEmpty()) }
+    var characterName by remember { mutableStateOf(draftPrefs.getString("character_name", "").orEmpty()) }
     var language by remember { mutableStateOf(draftPrefs.getString("language", "English") ?: "English") }
     var format by remember { mutableStateOf(draftPrefs.getString("format", "Long video") ?: "Long video") }
     var duration by remember { mutableStateOf(draftPrefs.getString("duration", "8–10 minutes") ?: "8–10 minutes") }
@@ -114,9 +115,10 @@ private fun YouTubeCreatorScreen(onBack: () -> Unit) {
     var trends by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var trendsBusy by remember { mutableStateOf(false) }
 
-    LaunchedEffect(topic, language, format, duration, script) {
+    LaunchedEffect(topic, characterName, language, format, duration, script) {
         draftPrefs.edit()
             .putString("topic", topic)
+            .putString("character_name", characterName)
             .putString("language", language)
             .putString("format", format)
             .putString("duration", duration)
@@ -218,21 +220,26 @@ private fun YouTubeCreatorScreen(onBack: () -> Unit) {
         script = ""
         status = "ASTRA is preparing your video script…"
         val prompt = """
-Create a complete, original YouTube video production script.
+Create a complete, original animated story and production-ready video script.
 Language: $language
 Format: $format
 Target duration: $duration
-Topic: ${topic.ifBlank { if (trends.isNotEmpty()) "Choose the strongest relevant topic from these current Google Trends search signals: " + trends.joinToString("; ") { "${it.first} (${it.second} approximate searches)" } + ". Explain why it is suitable, and verify current facts before scripting." else "Choose a timely, evergreen topic suitable for a broad audience. State the chosen topic first." }}
+Story title or idea: ${topic.ifBlank { "Invent an original, engaging story suitable for this format and state its title first." }}
+Main character name: ${characterName.ifBlank { "You choose an appropriate original name for the main character." }}
+Character-name rule: If a name is supplied above, use that exact name consistently throughout the entire story, dialogue, narration and scene descriptions. Do not rename, shorten, translate or replace it. If the field is blank, invent a fitting name and keep it unchanged.
 Requirements:
-- Start with a compelling title, audience, and a strong 10-second hook.
-- Put every spoken sentence inside [NARRATION] and [/NARRATION] markers; keep visual directions and production notes outside those markers.
-- Provide a natural spoken narration with clear section headings and approximate timestamps.
-- Include a visual plan for every section (what footage, image, or on-screen text should appear).
-- Add on-screen captions, transitions, and background-music mood suggestions.
-- Finish with a natural call to action and a fact-check checklist.
-- For Telugu, write natural Telugu narration, not transliterated English.
-- Do not invent statistics, quotations, sources, or current facts. Mark claims that need verification.
-Return a practical production-ready script, not advice about how to write one.
+- Create a complete original story with a clear beginning, middle, climax and satisfying ending. Do not turn this into a generic YouTube explainer.
+- Start with the story title, genre, target audience and a compelling opening hook.
+- Include a character bible: each character's exact name, role, age range, face, hair, clothing, colours, body shape, voice style and personality. Keep every character visually and vocally consistent in every scene.
+- For the main character, repeat the same defining appearance and clothing details in every scene prompt. Never change identity, face, hairstyle, outfit or voice between scenes unless the plot explicitly shows a change.
+- Create a numbered, chronological scene list. For every scene provide duration, location/environment, time and lighting, characters present, exact actions and facial expressions, camera angle/movement, background details, visual effects, sound effects, music mood and transition.
+- Include dialogue and all spoken narration inside [NARRATION] and [/NARRATION] markers so the phone can generate a voice track. Identify the speaker in the spoken text where needed.
+- Keep visual directions and production notes outside narration markers. Include scene-specific captions only where useful.
+- Describe animation clearly: walking, running, gestures, expressions, object interaction and camera movement. Make the action physically coherent.
+- Finish with a natural ending, then list continuity checks for names, faces, clothes, voices and props.
+- For Telugu, write natural Telugu dialogue and narration, not transliterated English.
+- Avoid copyrighted characters, existing franchise settings and copied plots. Do not invent real-world facts or present fiction as fact.
+Return the actual story and detailed production plan, not advice about how to write one.
 """.trimIndent()
 
         try {
@@ -302,9 +309,17 @@ Return a practical production-ready script, not advice about how to write one.
                 }
                 OutlinedTextField(
                     value = topic, onValueChange = { topic = it }, modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Video topic (optional)") },
-                    placeholder = { Text("Leave blank and let ASTRA choose") },
+                    label = { Text("Story title or idea (optional)") },
+                    placeholder = { Text("Example: The Lost Kingdom — or leave blank for ASTRA to invent a story") },
                     minLines = 2
+                )
+                OutlinedTextField(
+                    value = characterName,
+                    onValueChange = { characterName = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Main character name (optional)") },
+                    placeholder = { Text("Enter a name, or leave blank for ASTRA to choose") },
+                    singleLine = true
                 )
                 OutlinedButton(
                     onClick = {
@@ -366,7 +381,7 @@ Return a practical production-ready script, not advice about how to write one.
                     if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     else Icon(Icons.Default.Movie, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text(if (busy) "Creating…" else "Create video script")
+                    Text(if (busy) "Creating…" else "Create story & scene plan")
                 }
                 Text(status, color = if (error) Color(0xFFFF8A80) else Color(0xFF9ADCF4))
                 if (script.isNotBlank()) {
