@@ -46,6 +46,11 @@ jobs:
           commit_message: "Add generated ASTRA launcher icons [skip ci]"
           file_pattern: app/src/main/res/mipmap-* app/src/main/res/drawable/ic_launcher_foreground.png app/src/main/res/values/ic_launcher_colors.xml
 
+      - name: Validate 3D production assets
+        run: |
+          python -m py_compile production/blender_story_renderer.py
+          python -c "import json; json.load(open('production/ASTRA_3D_Story_Video_Renderer.ipynb', encoding='utf-8'))"
+
       - name: Build ASTRA
         run: gradle assembleDebug --stacktrace
 
