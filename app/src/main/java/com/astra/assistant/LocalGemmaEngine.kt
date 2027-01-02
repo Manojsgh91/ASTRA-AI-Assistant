@@ -1,10 +1,8 @@
-
 package com.astra.assistant
 
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
-import com.google.ai.edge.litertlm.Conversation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -12,10 +10,16 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.collect
 import java.io.File
 
+/**
+ * Offline Gemma engine.
+ *
+ * A fresh LiteRT-LM Conversation is created for every request and closed
+ * afterwards. Reusing one Conversation while resending the full chat history
+ * causes the model's context window to fill up across turns.
+ */
 object LocalGemmaEngine {
 
     private var engine: Engine? = null
-    private var conversation: Conversation? = null
     private var activeBackend: String = "Not initialised"
 
     private val mutex = Mutex()
@@ -27,7 +31,7 @@ object LocalGemmaEngine {
 
         withContext(Dispatchers.IO) {
 
-            if (engine != null && conversation != null) {
+            if (engine != null) {
                 return@withContext activeBackend
             }
 
@@ -58,14 +62,9 @@ object LocalGemmaEngine {
                     )
 
                     candidate = Engine(config)
-
                     candidate.initialize()
 
-                    val newConversation =
-                        candidate.createConversation()
-
                     engine = candidate
-                    conversation = newConversation
                     activeBackend = name
 
                     return@withContext name
@@ -96,20 +95,30 @@ object LocalGemmaEngine {
 
             withContext(Dispatchers.IO) {
 
-                val activeConversation = conversation
+                val activeEngine = engine
                     ?: throw Exception(
                         "Gemma is not initialised. Install the model first."
                     )
 
-                val answer = StringBuilder()
+                // Keep each request independent so old turns cannot silently
+                // accumulate inside LiteRT-LM's internal conversation state.
+                val requestConversation = activeEngine.createConversation()
+                try {
+                    val answer = StringBuilder()
 
-                activeConversation
-                    .sendMessageAsync("$personaPrompt\n\nUser: $prompt")
-                    .collect { message ->
-                        answer.append(message.toString())
+                    requestConversation
+                        .sendMessageAsync("$personaPrompt\n\nUser: $prompt")
+                        .collect { message ->
+                            answer.append(message.toString())
+                        }
+
+                    answer.toString().trim()
+                } finally {
+                    try {
+                        requestConversation.close()
+                    } catch (_: Exception) {
                     }
-
-                answer.toString().trim()
+                }
             }
         }
 
@@ -120,18 +129,11 @@ object LocalGemmaEngine {
     suspend fun shutdown() = mutex.withLock {
 
         withContext(Dispatchers.IO) {
-
             try {
-                conversation?.close()
+                engine?.close()
             } finally {
-                conversation = null
-
-                try {
-                    engine?.close()
-                } finally {
-                    engine = null
-                    activeBackend = "Not initialised"
-                }
+                engine = null
+                activeBackend = "Not initialised"
             }
         }
     }
