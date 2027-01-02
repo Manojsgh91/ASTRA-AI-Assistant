@@ -782,7 +782,7 @@ fun AstraScreen(
     fun sendMessage(questionText: String? = null) {
         val rawQuestion = (questionText ?: input).trim()
         val question = rawQuestion.replace(
-            Regex("^\\s*(astra|nova)[,:]?\\s*", RegexOption.IGNORE_CASE),
+            Regex("^\\s*astra[,:]?\\s*", RegexOption.IGNORE_CASE),
             ""
         ).ifBlank { rawQuestion }
 
