@@ -217,8 +217,14 @@ def main():
     cmd=[os.environ.get("BLENDER_BIN","blender"),"-b","--python",os.path.abspath(__file__),"--","--story",os.path.abspath(a.story),"--audio",a.audio,"--out",os.path.abspath(a.out),"--width",str(a.width),"--height",str(a.height),"--fps",str(a.fps)]
     subprocess.run(cmd,check=True,env=env)
     mux=a.out+".mux.mp4"
-    inputs=["-i",a.out,"-i",a.audio if a.audio and os.path.isfile(a.audio) else bed]
-    subprocess.run(["ffmpeg","-y",*inputs,"-filter_complex","[1:a]volume=1.0[narr];[2:a]volume=0.25[bed];[narr][bed]amix=inputs=2:duration=first:dropout_transition=2[a]" if len(inputs)>2 else "[1:a]volume=0.35[a]","-map","0:v:0","-map","[a]","-c:v","copy","-c:a","aac","-b:a","160k","-shortest",mux],check=True)
+    has_narration=bool(a.audio and os.path.isfile(a.audio))
+    inputs=["-i",a.out,"-i",a.audio if has_narration else bed]
+    if has_narration:
+        inputs += ["-i",bed]
+        audio_filter="[1:a]volume=1.0[narr];[2:a]volume=0.22[bed];[narr][bed]amix=inputs=2:duration=first:dropout_transition=2[a]"
+    else:
+        audio_filter="[1:a]volume=0.45[a]"
+    subprocess.run(["ffmpeg","-y",*inputs,"-filter_complex",audio_filter,"-map","0:v:0","-map","[a]","-c:v","copy","-c:a","aac","-b:a","160k","-shortest",mux],check=True)
     os.replace(mux,a.out); os.remove(bed)
     print("ASTRA animated 3D preview created:",a.out)
 if __name__=="__main__": main()
