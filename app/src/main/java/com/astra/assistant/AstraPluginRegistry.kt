@@ -49,7 +49,7 @@ object AstraPluginRegistry {
     /** Handles explicit app and web commands; null lets normal AI chat continue. */
     fun handleUserCommand(context: Context, text: String): String? {
         val openMatch = Regex(
-            "^\\s*(?:(?:hey\\s+)?(?:astra|nova)[,:]?\\s+)?(?:(?:please|could you|can you|would you|will you)\\s+)?(?:i want you to\\s+|i want to\\s+)?(?:open|launch|start|run|switch to|go to)\\s+(?:the\\s+)?(.+?)(?:\\s+for me)?[.!?]*\\s*$",
+            "^\\s*(?:(?:hey\\s+)?astra[,:]?\\s+)?(?:(?:please|could you|can you|would you|will you)\\s+)?(?:i want you to\\s+|i want to\\s+)?(?:open|launch|start|run|switch to|go to)\\s+(?:the\\s+)?(.+?)(?:\\s+for me)?[.!?]*\\s*$",
             RegexOption.IGNORE_CASE
         ).find(text)
         if (openMatch != null && isEnabled(context, "app_launcher")) {
