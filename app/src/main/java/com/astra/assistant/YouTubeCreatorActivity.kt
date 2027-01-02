@@ -470,6 +470,21 @@ Before responding, verify that all six headings exist and the storyboard has the
                         Spacer(Modifier.width(8.dp))
                         Text("Save script to phone")
                     }
+                    OutlinedButton(
+                        onClick = {
+                            val notebook = "https://colab.research.google.com/github/Manojsgh91/ASTRA-AI-Assistant/blob/main/production/ASTRA_3D_Story_Video_Renderer.ipynb"
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(notebook)))
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.ViewInAr, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Create animated 3D video (free Colab)")
+                    }
+                    Text(
+                        "The 3D renderer is an early procedural animation stage. Save this storyboard and your generated voice-over, then upload both in Colab. Custom realistic character generation and automatic lip-sync are not included yet.",
+                        color = Color(0xFFFFD180), style = MaterialTheme.typography.bodySmall
+                    )
                     Button(
                         onClick = {
                             if (!voiceBusy) scope.launch {
