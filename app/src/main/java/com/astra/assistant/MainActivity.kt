@@ -809,9 +809,16 @@ fun AstraScreen(
         busy = true
         avatarExpression = AstraExpression.THINKING
 
+        // Keep offline prompts comfortably below Gemma's 8K context window.
+        // Long-term memory and old chat messages are summaries, not an unlimited transcript.
         val memoryInstruction = if (memoryEnabled && memoryNotes.isNotBlank()) {
-            "\\n\\nUser-approved long-term memory (use only when relevant; do not invent facts):\\n" + memoryNotes.take(12000)
+            "\\n\\nRelevant user-approved memory (use only when relevant):\\n" + memoryNotes.take(1800)
         } else ""
+        val recentChat = messages.toList().takeLast(8)
+        fun compactHistory(): String = recentChat.joinToString("\\n") { message ->
+            val speaker = if (message.fromUser) "User" else (message.speaker ?: "ASTRA")
+            "$speaker: " + message.text.takeLast(600)
+        }
 
         responseJob = scope.launch {
             suspend fun generateForAgent(agent: String, prompt: String): String {
@@ -822,8 +829,8 @@ fun AstraScreen(
                         return withContext(Dispatchers.IO) {
                             val history = JSONArray()
                             history.put(JSONObject().put("role", "system").put("content", personaPrompt + memoryInstruction))
-                            messages.toList().takeLast(20).forEachIndexed { index, message ->
-                                val content = if (index == messages.toList().takeLast(20).lastIndex && message.fromUser) prompt else message.text
+                            recentChat.forEachIndexed { index, message ->
+                                val content = if (index == recentChat.lastIndex && message.fromUser) prompt.take(4000) else message.text.takeLast(600)
                                 history.put(JSONObject()
                                     .put("role", if (message.fromUser) "user" else "assistant")
                                     .put("content", content))
@@ -848,23 +855,17 @@ fun AstraScreen(
                     } catch (cloudError: Exception) {
                         if (!localReady) throw cloudError
                         modelStatus = "Cloud AI unavailable; using offline Gemma. ${cloudError.message ?: ""}".take(240)
-                        val historyText = messages.toList().takeLast(20).joinToString("\\n") {
-                            (if (it.fromUser) "User: " else (it.speaker ?: "Assistant") + ": ") + it.text
-                        }
                         return LocalGemmaEngine.generate(
-                            personaPrompt + memoryInstruction + "\\n\\nConversation so far:\\n" +
-                                historyText + "\\n\\nRespond to this message: " + prompt
+                            compactHistory() + "\\n\\nRespond to this message: " + prompt.take(4000),
+                            personaPrompt + memoryInstruction
                         )
                     }
                 }
 
                 if (localReady) {
-                    val historyText = messages.toList().takeLast(20).joinToString("\\n") {
-                        (if (it.fromUser) "User: " else (it.speaker ?: "Assistant") + ": ") + it.text
-                    }
                     return LocalGemmaEngine.generate(
-                        personaPrompt + memoryInstruction + "\\n\\nConversation so far:\\n" +
-                            historyText + "\\n\\nRespond to this message: " + prompt
+                        compactHistory() + "\\n\\nRespond to this message: " + prompt.take(4000),
+                        personaPrompt + memoryInstruction
                     )
                 }
 
