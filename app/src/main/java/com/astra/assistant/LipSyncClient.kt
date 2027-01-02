@@ -24,7 +24,7 @@ object LipSyncClient {
         audioFile: File,
         cacheDirectory: File
     ): File {
-        require(speaker == "ASTRA" || speaker == "NOVA") { "Unknown character speaker." }
+        require(speaker == "ASTRA") { "Unknown character speaker." }
         require(audioFile.isFile && audioFile.length() > 0L) { "Speech audio file is empty." }
         val base = serviceBaseUrl.trim().trimEnd('/')
         val endpoint = if (base.endsWith("/v1/lipsync")) base else "$base/v1/lipsync"
