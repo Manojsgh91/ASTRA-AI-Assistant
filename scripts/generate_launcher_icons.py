@@ -106,18 +106,18 @@ make_icon(432, adaptive=True).save(drawable / "ic_launcher_foreground.png", opti
 adaptive = RES / "mipmap-anydpi-v26"
 adaptive.mkdir(parents=True, exist_ok=True)
 (adaptive / "ic_launcher.xml").write_text(
-    '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\\n'
-    '    <background android:drawable="@color/ic_launcher_background" />\\n'
-    '    <foreground android:drawable="@drawable/ic_launcher_foreground" />\\n'
-    '</adaptive-icon>\\n', encoding="utf-8")
+    '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
+    '    <background android:drawable="@color/ic_launcher_background" />\n'
+    '    <foreground android:drawable="@drawable/ic_launcher_foreground" />\n'
+    '</adaptive-icon>\n', encoding="utf-8")
 (adaptive / "ic_launcher_round.xml").write_text(
-    '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\\n'
-    '    <background android:drawable="@color/ic_launcher_background" />\\n'
-    '    <foreground android:drawable="@drawable/ic_launcher_foreground" />\\n'
-    '</adaptive-icon>\\n', encoding="utf-8")
+    '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
+    '    <background android:drawable="@color/ic_launcher_background" />\n'
+    '    <foreground android:drawable="@drawable/ic_launcher_foreground" />\n'
+    '</adaptive-icon>\n', encoding="utf-8")
 values = RES / "values"
 values.mkdir(parents=True, exist_ok=True)
 (values / "ic_launcher_colors.xml").write_text(
-    '<resources>\\n    <color name="ic_launcher_background">#080D2A</color>\\n</resources>\\n',
+    '<resources>\n    <color name="ic_launcher_background">#080D2A</color>\n</resources>\n',
     encoding="utf-8")
 print("Generated single-ASTRA launcher icons for all Android densities.")
