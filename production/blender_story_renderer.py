@@ -100,7 +100,10 @@ def run_blender(story, audio, out):
         cursor=end+1
         # Location and action drive on-screen text and a subtle movement variation.
         title=text_obj(s['title'],(-3.8,0,4.0),.42,gold)
+        title.hide_render=True; title.keyframe_insert(data_path='hide_render',frame=max(1,start-1))
+        title.hide_render=False; title.keyframe_insert(data_path='hide_render',frame=start)
         title.keyframe_insert(data_path='location',frame=start); title.location.z=4.2; title.keyframe_insert(data_path='location',frame=min(end,start+18))
+        title.hide_render=True; title.keyframe_insert(data_path='hide_render',frame=min(total_frames,end+1))
         # Alternate walking/turning/raising arms to create visible continuous motion.
         root.location=(0,0,0); root.keyframe_insert(data_path='location',frame=start)
         root.location=(.45 if idx%2==0 else -.35,0,0); root.keyframe_insert(data_path='location',frame=end)
@@ -111,8 +114,11 @@ def run_blender(story, audio, out):
         cam.location=(3.6+idx%3,-8.3,3.8+.25*(idx%2)); cam.keyframe_insert(data_path='location',frame=end)
         # Add an action caption so the visual storyboard is represented.
         caption=text_obj((s['action'] or s['location'])[:115],(-3.8,0,3.35),.19,white)
+        caption.hide_render=True; caption.keyframe_insert(data_path='hide_render',frame=max(1,start-1))
+        caption.hide_render=False; caption.keyframe_insert(data_path='hide_render',frame=start)
         caption.keyframe_insert(data_path='location',frame=start)
         caption.keyframe_insert(data_path='location',frame=end)
+        caption.hide_render=True; caption.keyframe_insert(data_path='hide_render',frame=min(total_frames,end+1))
         # Mark scene boundaries with metadata for later editing.
         sc.timeline_markers.new('Scene %02d: %s'%(idx+1,s['title'][:40]),frame=start)
     for ob in sc.objects:
