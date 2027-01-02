@@ -477,7 +477,7 @@ Before responding, verify that all six headings exist and the storyboard has the
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Default.ViewInAr, contentDescription = null)
+                        Icon(Icons.Default.Movie, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text("Create animated 3D video (free Colab)")
                     }
