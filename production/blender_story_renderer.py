@@ -40,8 +40,8 @@ def character_names(text,scenes):
     sec=re.search(r"(?is)CHARACTER BIBLE(.*?)(?:VISUAL STYLE GUIDE|SCENE-BY-SCENE STORYBOARD)",text)
     block=sec.group(1) if sec else ""
     found=[]
-    for pat in (r"(?im)^\s*(?:[-*•]\s*)?(?:Name|Character)\s*[:—-]\s*([^\n,;]+)",
-                r"(?im)^\s*[-*•]\s*([A-Z][A-Z0-9 _'-]{2,28})\s*[—:]"):
+    for pat in (r"(?im)^\s*(?:[-*•]\s*)?\**(?:Name|Character)\**\s*[:—-]\s*([^\n,;]+)",
+                r"(?im)^\s*[-*•]\s*([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+){0,3})\s*[—:]"):
         for m in re.finditer(pat,block):
             n=norm(m.group(1)).strip(" -*")
             if n and n.lower() not in [x.lower() for x in found]: found.append(n)
@@ -185,10 +185,19 @@ def render_in_blender(story,audio,out,width,height,fps):
                 ob.hide_render=not visible; ob.keyframe_insert(data_path="hide_render",frame=scene_start)
             root.location=(0,0,0); root.keyframe_insert(data_path="location",frame=scene_start)
             root.location.x = .25 if idx%2==0 else -.25; root.keyframe_insert(data_path="location",frame=scene_end)
+            action_hint=s["action"].lower()+" "+s["animation"].lower()
+            swing=.82 if any(k in action_hint for k in ("run","fight","attack","chase")) else (.48 if any(k in action_hint for k in ("walk","move","travel")) else .22)
             for pidx,pivot in enumerate(pivots):
-                pivot.rotation_euler.y=0; pivot.keyframe_insert(data_path="rotation_euler",frame=scene_start)
-                pivot.rotation_euler.y=(.5 if pidx%2==0 else -.5); pivot.keyframe_insert(data_path="rotation_euler",frame=(scene_start+scene_end)//2)
+                step=max(3,fps//6)
+                for frame in range(scene_start,scene_end+1,step):
+                    phase=(frame-scene_start)/fps*2*math.pi*1.4
+                    sign=-1 if pidx in (0,3) else 1
+                    pivot.rotation_euler.y=math.sin(phase)*swing*sign
+                    pivot.keyframe_insert(data_path="rotation_euler",frame=frame)
                 pivot.rotation_euler.y=0; pivot.keyframe_insert(data_path="rotation_euler",frame=scene_end)
+            if "jump" in action_hint or "leap" in action_hint:
+                root.location.z=.48; root.keyframe_insert(data_path="location",frame=(scene_start+scene_end)//2)
+                root.location.z=0; root.keyframe_insert(data_path="location",frame=scene_end)
             if mouth_levels:
                 for frame in range(scene_start,min(scene_end+1,len(mouth_levels)+1),2):
                     level=abs(mouth_levels[frame-1])
@@ -206,8 +215,13 @@ def render_in_blender(story,audio,out,width,height,fps):
             prop.hide_render=False; prop.keyframe_insert(data_path="hide_render",frame=scene_start)
             prop.hide_render=True; prop.keyframe_insert(data_path="hide_render",frame=scene_end+1)
         # Camera shot changes and scene-specific title/action captions.
+        camera_hint=s["camera"].lower()
+        cam.data.lens=62 if any(k in camera_hint for k in ("close","portrait")) else (34 if any(k in camera_hint for k in ("wide","establishing")) else 48)
         cam.location=(.5+idx%3,-10,3.6+.35*(idx%2)); cam.keyframe_insert(data_path="location",frame=scene_start)
         cam.location=(-.4+idx%3,-9.1,3.35+.35*(idx%2)); cam.keyframe_insert(data_path="location",frame=scene_end)
+        if "pan left" in camera_hint: cam.location.x -= 1.0
+        elif "pan right" in camera_hint: cam.location.x += 1.0
+        cam.keyframe_insert(data_path="location",frame=scene_end)
         t=title_obj(s["title"],4.05,.38,gold); t.hide_render=False; t.keyframe_insert(data_path="hide_render",frame=scene_start); t.hide_render=True; t.keyframe_insert(data_path="hide_render",frame=scene_end+1)
         cap=title_obj(s["action"],3.35,.17,white); cap.hide_render=False; cap.keyframe_insert(data_path="hide_render",frame=scene_start); cap.hide_render=True; cap.keyframe_insert(data_path="hide_render",frame=scene_end+1)
         sc.timeline_markers.new("Scene %02d %s"%(idx+1,s["title"][:32]),frame=scene_start)
