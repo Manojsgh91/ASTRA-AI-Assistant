@@ -109,9 +109,10 @@ def render_in_blender(story,audio,out,width,height,fps):
         eyeR=sphere(name+" eye R",(x+.12,-.285,2.22),(.045,.025,.055),white)
         pupilL=sphere(name+" pupil L",(x-.12,-.308,2.22),(.018,.012,.027),dark)
         pupilR=sphere(name+" pupil R",(x+.12,-.308,2.22),(.018,.012,.027),dark)
+        mouth=sphere(name+" mouth",(x,-.306,2.035),(.085,.018,.025),dark)
         # Distinct costume accent and articulated arm/leg segments.
         belt=rod(name+" belt",(x-.32,0,.94),(x+.32,0,.94),.045,gold)
-        parts=[torso,head,hair,eyeL,eyeR,pupilL,pupilR,belt]
+        parts=[torso,head,hair,eyeL,eyeR,pupilL,pupilR,mouth,belt]
         pivots=[]
         for side in (-1,1):
             shoulder=bpy.data.objects.new(name+" arm pivot",None); sc.collection.objects.link(shoulder); shoulder.location=(x+side*.37,0,1.72); shoulder.parent=root
@@ -121,7 +122,7 @@ def render_in_blender(story,audio,out,width,height,fps):
             boot=sphere(name+" boot",(x+side*.18,-.05,.08),(.17,.27,.1),dark); parts.append(boot)
         for ob in parts:
             if ob.parent is None: ob.parent=root
-        return root,pivots
+        return root,pivots,mouth
     # Ground, distant scenery, camera and key/fill lighting.
     ground=mat("Environment ground",(.045,.085,.12))
     bpy.ops.mesh.primitive_plane_add(size=180,location=(0,0,-.06)); bpy.context.object.data.materials.append(ground)
@@ -162,14 +163,23 @@ def render_in_blender(story,audio,out,width,height,fps):
             sec=float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","default=nw=1:nk=1",audio],text=True).strip())
             total_duration=max(2,sec)
         except Exception: pass
-    total_frames=max(fps*2,int(total_duration*fps)); weights=[s["duration"] for s in scenes]; wsum=sum(weights); cursor=1
+    total_frames=max(fps*2,int(total_duration*fps))
+    # Approximate speech mouth movement from narration amplitude. Not phoneme-accurate lip-sync.
+    mouth_levels=[]
+    if audio and os.path.isfile(audio):
+        try:
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",audio,"-ac","1","-ar",str(fps),"-f","f32le","-"],stderr=subprocess.DEVNULL)
+            count=len(raw)//4
+            mouth_levels=list(struct.unpack("<%df"%count,raw[:count*4]))
+        except Exception: mouth_levels=[]
+    weights=[s["duration"] for s in scenes]; wsum=sum(weights); cursor=1
     for idx,s in enumerate(scenes):
         scene_start=cursor
         scene_end=total_frames if idx==len(scenes)-1 else min(total_frames,scene_start+max(1,int(total_frames*weights[idx]/wsum))-1)
         cursor=scene_end+1
         # Hide non-participating named characters during this scene.
         active=[n for n in chars if n.lower() in s["characters"].lower()] or list(chars)[:1]
-        for n,(root,pivots) in chars.items():
+        for n,(root,pivots,mouth) in chars.items():
             visible=n in active
             for ob in [root]+[x for x in root.children_recursive]:
                 ob.hide_render=not visible; ob.keyframe_insert(data_path="hide_render",frame=scene_start)
@@ -179,6 +189,11 @@ def render_in_blender(story,audio,out,width,height,fps):
                 pivot.rotation_euler.y=0; pivot.keyframe_insert(data_path="rotation_euler",frame=scene_start)
                 pivot.rotation_euler.y=(.5 if pidx%2==0 else -.5); pivot.keyframe_insert(data_path="rotation_euler",frame=(scene_start+scene_end)//2)
                 pivot.rotation_euler.y=0; pivot.keyframe_insert(data_path="rotation_euler",frame=scene_end)
+            if mouth_levels:
+                for frame in range(scene_start,min(scene_end+1,len(mouth_levels)+1),2):
+                    level=abs(mouth_levels[frame-1])
+                    mouth.scale.z=.025+min(.11,level*.8)
+                    mouth.keyframe_insert(data_path="scale",frame=frame)
         env_for(s,idx)
         # Simple visible props based on scene text.
         cue=(s["props"]+" "+s["action"]+" "+s["location"]).lower()
