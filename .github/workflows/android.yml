@@ -37,13 +37,13 @@ jobs:
           sudo apt-get install -y ffmpeg
           python -m pip install --upgrade pillow
 
-      - name: Generate ASTRA + NOVA launcher icons
+      - name: Generate ASTRA-only launcher icons
         run: python scripts/generate_launcher_icons.py
 
       - name: Commit generated launcher resources
         uses: stefanzweifel/git-auto-commit-action@v5
         with:
-          commit_message: "Add generated ASTRA and NOVA launcher icons [skip ci]"
+          commit_message: "Add generated ASTRA launcher icons [skip ci]"
           file_pattern: app/src/main/res/mipmap-* app/src/main/res/drawable/ic_launcher_foreground.png app/src/main/res/values/ic_launcher_colors.xml
 
       - name: Build ASTRA
