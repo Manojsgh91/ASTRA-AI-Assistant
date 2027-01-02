@@ -1,77 +1,46 @@
-# ASTRA character-aware audio lip-sync
+# ASTRA audio-driven lip-sync
 
-This module adds an audio-driven lip-sync service for ASTRA and NOVA. It uses
-the original videos already stored in the Android app and selects the source
-video from a strict speaker allow-list:
+This module is for **ASTRA only**. The service accepts speech audio and always uses the fixed ASTRA source video:
 
-| Speaker header | Fixed source video |
-| --- | --- |
-| `ASTRA` | `app/src/main/assets/astra_talking.mp4` |
-| `NOVA` | `app/src/main/assets/Manoj.mp4` |
+`app/src/main/assets/astra_talking.mp4`
 
-The caller uploads only speech audio. It cannot upload or substitute a face
-video, so a NOVA speech request cannot accidentally animate ASTRA's source
-clip (or the reverse). MuseTalk generates a new MP4 with the uploaded speech
-audio muxed into the result.
+The caller cannot upload or select another face video.
 
-## Engine and cost
+## First test: Google Colab (free GPU when available)
+
+Open the [ASTRA MuseTalk 1.5 Colab notebook](https://colab.research.google.com/github/Manojsgh91/ASTRA-AI-Assistant/blob/main/lip-sync/ASTRA_LipSync_MuseTalk_Test.ipynb).
+
+1. In Colab, choose **Runtime → Change runtime type → T4 GPU** if a free GPU is offered.
+2. Run the cells from top to bottom. Initial setup downloads the official MuseTalk code, dependencies and several GB of model weights.
+3. When prompted, upload ASTRA's original talking video and a short speech recording (WAV is recommended).
+4. The final cell previews and downloads the generated MP4.
+
+Free GPU availability is not guaranteed. Colab sessions can disconnect and this notebook is for a temporary test, not a permanent always-on service. Do not upload private speech or face media unless you are comfortable processing it in that temporary cloud session.
+
+## Engine and licensing
 
 - Engine: official [MuseTalk 1.5](https://github.com/TMElyralab/MuseTalk).
-- MuseTalk's code is MIT-licensed. Review its model-weight and third-party
-  dependency notices before redistribution or monetised use; the official
-  repository flags an HDTF dataset permission question for commercial use.
-- No paid lip-sync API is used or required by this adapter.
-- GitHub stores the code; it does **not** provide a free always-on GPU. MuseTalk
-  needs FFmpeg, Python dependencies, model weights and a CUDA-capable NVIDIA
-  GPU for practical performance. The upstream project reports 30+ FPS on a
-  Tesla V100; even its demo reports several minutes for a short clip on an
-  RTX 3050 Ti laptop GPU. Free notebook GPU access is not guaranteed.
-- This is an optional inference service, not a claim that lip-sync already runs
-  on the Android phone or on GitHub Actions.
+- The upstream project recommends Python 3.10 and documents PyTorch/CUDA, MMLab packages and model weights.
+- MuseTalk code is MIT-licensed. Review model-weight and third-party dependency notices before redistribution or monetised use; the upstream project flags an HDTF dataset permission question for commercial use.
+- No paid lip-sync API is used or required for this test.
 
-## 1. Prepare the inference machine
+## Optional private API adapter
 
-Use a Linux machine with an NVIDIA CUDA GPU. Follow the official MuseTalk
-installation guide for its exact PyTorch/CUDA, MMLab and FFmpeg dependencies:
+The FastAPI adapter in `server.py` is intended for a Linux machine with CUDA, FFmpeg, MuseTalk source and model weights already installed. It accepts only `X-ASTRA-Speaker: ASTRA` and a bearer token.
 
-https://github.com/TMElyralab/MuseTalk#installation
+Install adapter dependencies:
 
-Clone the official repository:
-```bash
-mkdir -p third_party
-git clone https://github.com/TMElyralab/MuseTalk.git third_party/MuseTalk
-```
-
-Install the official MuseTalk requirements and download its model weights using
-the official instructions. Do not commit model weights, API tokens, generated
-videos or personal media to GitHub.
-
-Install this adapter's small API dependencies:
 ```bash
 python -m pip install -r lip-sync/requirements.txt
-```
-
-Set a private service token and the MuseTalk path:
-```bash
 export ASTRA_LIPSYNC_TOKEN='use-a-long-random-secret'
 export MUSETALK_DIR="$PWD/third_party/MuseTalk"
-uvicorn lip-sync.server:app --host 0.0.0.0 --port 8765
-```
-
-Python module names cannot contain a hyphen, so start it from the repository
-root using:
-```bash
 uvicorn server:app --app-dir lip-sync --host 0.0.0.0 --port 8765
 ```
 
-## 2. Generate a character-matched clip
+Health check: `GET /health`
 
-Health check:
-```bash
-curl http://localhost:8765/health
-```
+Generate a clip:
 
-Generate ASTRA:
 ```bash
 curl -X POST http://localhost:8765/v1/lipsync \
   -H "Authorization: Bearer $ASTRA_LIPSYNC_TOKEN" \
@@ -80,36 +49,10 @@ curl -X POST http://localhost:8765/v1/lipsync \
   --output astra_lipsynced.mp4
 ```
 
-Generate NOVA by changing only the speaker header:
-```bash
-curl -X POST http://localhost:8765/v1/lipsync \
-  -H "Authorization: Bearer $ASTRA_LIPSYNC_TOKEN" \
-  -H "X-ASTRA-Speaker: MANOJ" \
-  -F "audio=@speech.wav" \
-  --output nova_lipsynced.mp4
-```
+## Android status
 
-The API returns MP4 video with the supplied audio. The source face video is
-selected server-side from the speaker identity; the request never chooses a
-video path.
+The Android app currently has a fallback video/TTS presentation. That is not true audio-driven lip-sync. The Colab notebook tests the model independently; connecting a temporary Colab session to the Android app through a secure API tunnel is a separate integration step. Do not treat lip-sync as active in the app until that end-to-end test succeeds.
 
-## 3. Android integration status
+## Privacy and security
 
-The Android app currently plays the original muted character clips while
-Android TTS speaks. That is playback synchronisation, **not** true audio-driven
-lip-sync. This service is the first backend component for true lip-sync. The
-next integration step is to have Android synthesise the exact reply to an
-audio file, send that file with the selected speaker, download the returned
-MP4, and play the generated MP4 (including its embedded audio) instead of
-playing TTS separately. Until that client step and a GPU service are configured,
-the app continues using its existing fallback videos.
-
-## Security and privacy
-
-- Keep `ASTRA_LIPSYNC_TOKEN` secret and use HTTPS when the service is accessed
-  outside a private network.
-- Do not expose this development server directly to the public internet without
-  TLS, rate limits, authentication, upload limits and request logging controls.
-- Uploaded speech audio and generated videos are temporary job files. Review
-  retention and deletion requirements before production deployment.
-- Only use face videos and voices you own or have permission to animate.
+Use only media and voices you own or have permission to animate. Keep API tokens secret, use HTTPS outside a private network, limit uploads and processing time, and delete temporary media when no longer needed.
