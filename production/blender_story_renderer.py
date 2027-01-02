@@ -100,7 +100,7 @@ def render_in_blender(story,audio,out,width,height,fps):
         mid=(Vector(a)+Vector(b))/2; v=Vector(b)-Vector(a)
         bpy.ops.mesh.primitive_cylinder_add(vertices=14,radius=r,depth=v.length,location=mid); o=bpy.context.object; o.name=n; o.data.materials.append(ma); o.rotation_mode="QUATERNION"; o.rotation_quaternion=v.to_track_quat("Z","Y"); return o
     def make_character(name,x):
-        root=bpy.data.objects.new("CHAR_"+name,None); sc.collection.objects.link(root); root.location.x=x
+        root=bpy.data.objects.new("CHAR_"+name,None); sc.collection.objects.link(root); root.location=(0,0,0)
         costume=mat("Costume "+name,color_for(name),.12)
         torso=sphere(name+" torso",(x,0,1.35),(.43,.28,.62),costume)
         head=sphere(name+" head",(x,0,2.18),(.34,.31,.4),skin)
@@ -114,9 +114,9 @@ def render_in_blender(story,audio,out,width,height,fps):
         parts=[torso,head,hair,eyeL,eyeR,pupilL,pupilR,belt]
         pivots=[]
         for side in (-1,1):
-            shoulder=bpy.data.objects.new(name+" arm pivot",None); sc.collection.objects.link(shoulder); shoulder.location=(x+side*.37,0,1.72)
+            shoulder=bpy.data.objects.new(name+" arm pivot",None); sc.collection.objects.link(shoulder); shoulder.location=(x+side*.37,0,1.72); shoulder.parent=root
             arm=rod(name+" upper arm",(0,0,0),(side*.31,0,-.48),.105,skin); arm.parent=shoulder; arm.location=(side*.155,0,-.24); pivots.append(shoulder); parts.append(arm)
-            hip=bpy.data.objects.new(name+" leg pivot",None); sc.collection.objects.link(hip); hip.location=(x+side*.18,0,.82)
+            hip=bpy.data.objects.new(name+" leg pivot",None); sc.collection.objects.link(hip); hip.location=(x+side*.18,0,.82); hip.parent=root
             leg=rod(name+" leg",(0,0,0),(0,0,-.68),.13,costume); leg.parent=hip; leg.location=(0,0,-.34); pivots.append(hip); parts.append(leg)
             boot=sphere(name+" boot",(x+side*.18,-.05,.08),(.17,.27,.1),dark); parts.append(boot)
         for ob in parts:
@@ -173,8 +173,8 @@ def render_in_blender(story,audio,out,width,height,fps):
             visible=n in active
             for ob in [root]+[x for x in root.children_recursive]:
                 ob.hide_render=not visible; ob.keyframe_insert(data_path="hide_render",frame=scene_start)
-            root.location.z=0; root.keyframe_insert(data_path="location",frame=scene_start)
-            root.location.x += .25 if idx%2==0 else -.25; root.keyframe_insert(data_path="location",frame=scene_end)
+            root.location=(0,0,0); root.keyframe_insert(data_path="location",frame=scene_start)
+            root.location.x = .25 if idx%2==0 else -.25; root.keyframe_insert(data_path="location",frame=scene_end)
             for pidx,pivot in enumerate(pivots):
                 pivot.rotation_euler.y=0; pivot.keyframe_insert(data_path="rotation_euler",frame=scene_start)
                 pivot.rotation_euler.y=(.5 if pidx%2==0 else -.5); pivot.keyframe_insert(data_path="rotation_euler",frame=(scene_start+scene_end)//2)
